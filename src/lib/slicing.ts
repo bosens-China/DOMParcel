@@ -1,0 +1,250 @@
+import type { SlicePresetId, SliceSegment } from './types';
+
+export interface SlicePresetConfig {
+  id: SlicePresetId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  /** null means no automatic slicing / no forced downscale */
+  maxEdge: number | null;
+}
+
+export const SLICE_PRESETS: readonly SlicePresetConfig[] = [
+  {
+    id: 'conservative',
+    label: '保守高清 · 1568px（推荐）',
+    shortLabel: '1568px 保守',
+    description: '兼顾 Claude / ChatGPT / Gemini，小字参数完全不压糊',
+    maxEdge: 1568,
+  },
+  {
+    id: 'chatgpt',
+    label: 'ChatGPT / Gemini · 2048px',
+    shortLabel: '2048px 均衡',
+    description: '卡在 ChatGPT 压缩线内，切片张数更少',
+    maxEdge: 2048,
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini 宽容 · 3072px',
+    shortLabel: '3072px 长图',
+    description: '适合主要喂给 Gemini 的超长详情页',
+    maxEdge: 3072,
+  },
+  {
+    id: 'original',
+    label: '不切分（整张长图）',
+    shortLabel: '整张不切',
+    description: '保持完整单张长图，不自动切片',
+    maxEdge: null,
+  },
+  {
+    id: 'custom',
+    label: '自定义尺寸上限',
+    shortLabel: '自定义',
+    description: '手动指定每张切片长边像素上限',
+    maxEdge: 1568,
+  },
+] as const;
+
+export const MIN_SLICE_HEIGHT_PX = 80;
+export const MIN_CUSTOM_MAX_EDGE = 512;
+export const MAX_CUSTOM_MAX_EDGE = 8000;
+
+export function resolveMaxEdge(preset: SlicePresetId, customMaxEdge: number): number | null {
+  if (preset === 'original') return null;
+  if (preset === 'custom') {
+    const safe = Number.isFinite(customMaxEdge) ? Math.round(customMaxEdge) : 1568;
+    return Math.min(MAX_CUSTOM_MAX_EDGE, Math.max(MIN_CUSTOM_MAX_EDGE, safe));
+  }
+  const found = SLICE_PRESETS.find((item) => item.id === preset);
+  return found ? found.maxEdge : 1568;
+}
+
+export function computeOutputDimensions(
+  sourceWidth: number,
+  sourceHeight: number,
+  maxEdge: number | null,
+): { outputWidth: number; outputHeight: number; scaleRatio: number } {
+  const safeWidth = Math.max(1, Math.round(sourceWidth));
+  const safeHeight = Math.max(1, Math.round(sourceHeight));
+
+  if (maxEdge === null) {
+    return { outputWidth: safeWidth, outputHeight: safeHeight, scaleRatio: 1 };
+  }
+
+  const longest = Math.max(safeWidth, safeHeight);
+  if (longest <= maxEdge) {
+    return { outputWidth: safeWidth, outputHeight: safeHeight, scaleRatio: 1 };
+  }
+
+  const scaleRatio = maxEdge / longest;
+  return {
+    outputWidth: Math.max(1, Math.round(safeWidth * scaleRatio)),
+    outputHeight: Math.max(1, Math.round(safeHeight * scaleRatio)),
+    scaleRatio,
+  };
+}
+
+/**
+ * Compute evenly spaced Y cut points within [cropTop, cropBottom].
+ *
+ * Geometry note:
+ * When an exported slice of source size (W x h) is proportionally fit inside `maxEdge`,
+ * we want `h <= Math.max(maxEdge, W)`. That way:
+ * - On 1x pages (W <= maxEdge): slices have height <= maxEdge, exported 1:1 with zero downscaling.
+ * - On 2x Retina pages (W > maxEdge): slices are scaled by (maxEdge / W) to full maxEdge width,
+ *   so allowing h up to W produces crisp square-ish maxEdge x maxEdge slices instead of tiny strips.
+ */
+export function computeAutoCutPoints(
+  imageWidth: number,
+  cropTop: number,
+  cropBottom: number,
+  maxEdge: number | null,
+): number[] {
+  const span = Math.max(0, Math.round(cropBottom - cropTop));
+  if (maxEdge === null || span <= 0) {
+    return [];
+  }
+
+  const maxSourceSliceHeight = Math.max(maxEdge, Math.round(imageWidth));
+  if (span <= maxSourceSliceHeight) {
+    return [];
+  }
+
+  const sliceCount = Math.ceil(span / maxSourceSliceHeight);
+  const cuts: number[] = [];
+
+  for (let i = 1; i < sliceCount; i += 1) {
+    const y = Math.round(cropTop + (span * i) / sliceCount);
+    cuts.push(y);
+  }
+
+  return cuts;
+}
+
+export function normalizeCutPoints(
+  cutPoints: number[],
+  cropTop: number,
+  cropBottom: number,
+  minSliceHeight = MIN_SLICE_HEIGHT_PX,
+): number[] {
+  const sorted = [...cutPoints]
+    .map((y) => Math.round(y))
+    .filter((y) => y >= cropTop + minSliceHeight && y <= cropBottom - minSliceHeight)
+    .sort((a, b) => a - b);
+
+  const normalized: number[] = [];
+  for (const y of sorted) {
+    const prev = normalized.length > 0 ? normalized[normalized.length - 1]! : cropTop;
+    if (y - prev >= minSliceHeight && cropBottom - y >= minSliceHeight) {
+      normalized.push(y);
+    }
+  }
+  return normalized;
+}
+
+export function moveCutPoint(
+  cutPoints: number[],
+  cutIndex: number,
+  nextY: number,
+  cropTop: number,
+  cropBottom: number,
+  minSliceHeight = MIN_SLICE_HEIGHT_PX,
+): number[] {
+  if (cutIndex < 0 || cutIndex >= cutPoints.length) return cutPoints;
+
+  const lowerBound = (cutIndex === 0 ? cropTop : cutPoints[cutIndex - 1]!) + minSliceHeight;
+  const upperBound =
+    (cutIndex === cutPoints.length - 1 ? cropBottom : cutPoints[cutIndex + 1]!) - minSliceHeight;
+
+  if (lowerBound > upperBound) return cutPoints;
+
+  const clamped = Math.min(upperBound, Math.max(lowerBound, Math.round(nextY)));
+  const updated = [...cutPoints];
+  updated[cutIndex] = clamped;
+  return updated;
+}
+
+export function insertCutPoint(
+  cutPoints: number[],
+  targetY: number,
+  cropTop: number,
+  cropBottom: number,
+  minSliceHeight = MIN_SLICE_HEIGHT_PX,
+): number[] {
+  const rounded = Math.round(targetY);
+  const boundaries = [cropTop, ...cutPoints, cropBottom];
+
+  for (let i = 0; i < boundaries.length - 1; i += 1) {
+    const segStart = boundaries[i]!;
+    const segEnd = boundaries[i + 1]!;
+    if (rounded >= segStart && rounded <= segEnd) {
+      if (segEnd - segStart < minSliceHeight * 2) {
+        return cutPoints;
+      }
+      const clamped = Math.min(
+        segEnd - minSliceHeight,
+        Math.max(segStart + minSliceHeight, rounded),
+      );
+      return [...cutPoints.slice(0, i), clamped, ...cutPoints.slice(i)];
+    }
+  }
+
+  return cutPoints;
+}
+
+export function clampCropBounds(
+  imageHeight: number,
+  nextTop: number,
+  nextBottom: number,
+  minSliceHeight = MIN_SLICE_HEIGHT_PX,
+): { cropTop: number; cropBottom: number } {
+  const maxH = Math.max(1, Math.round(imageHeight));
+  const effectiveMin = Math.min(minSliceHeight, maxH);
+
+  let cropTop = Math.max(0, Math.min(maxH - effectiveMin, Math.round(nextTop)));
+  const cropBottom = Math.min(maxH, Math.max(cropTop + effectiveMin, Math.round(nextBottom)));
+
+  if (cropBottom - cropTop < effectiveMin) {
+    cropTop = Math.max(0, cropBottom - effectiveMin);
+  }
+
+  return { cropTop, cropBottom };
+}
+
+export function buildSliceSegments(
+  imageWidth: number,
+  cropTop: number,
+  cropBottom: number,
+  cutPoints: number[],
+  maxEdge: number | null,
+  disabledIndexes: ReadonlySet<number> = new Set(),
+): SliceSegment[] {
+  const validCuts = normalizeCutPoints(cutPoints, cropTop, cropBottom, 1);
+  const boundaries = [Math.round(cropTop), ...validCuts, Math.round(cropBottom)];
+  const segments: SliceSegment[] = [];
+
+  for (let i = 0; i < boundaries.length - 1; i += 1) {
+    const yStart = boundaries[i]!;
+    const yEnd = boundaries[i + 1]!;
+    const sourceHeight = Math.max(1, yEnd - yStart);
+    const { outputWidth, outputHeight } = computeOutputDimensions(
+      imageWidth,
+      sourceHeight,
+      maxEdge,
+    );
+
+    segments.push({
+      index: i,
+      yStart,
+      yEnd,
+      sourceHeight,
+      outputWidth,
+      outputHeight,
+      enabled: !disabledIndexes.has(i),
+    });
+  }
+
+  return segments;
+}

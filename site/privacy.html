@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DOMParcel 隐私政策 / Privacy Policy</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fafafa;
+        --card: #ffffff;
+        --border: #e4e4e7;
+        --text: #18181b;
+        --muted: #52525b;
+        --accent: #4f46e5;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #09090b;
+          --card: #18181b;
+          --border: #27272a;
+          --text: #fafafa;
+          --muted: #a1a1aa;
+          --accent: #818cf8;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Roboto, sans-serif;
+        line-height: 1.7;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 40px 20px 72px;
+      }
+      h1 {
+        font-size: 26px;
+        margin-bottom: 6px;
+      }
+      h2 {
+        font-size: 18px;
+        margin-top: 28px;
+      }
+      p,
+      li {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--border);
+        margin: 36px 0;
+      }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="./index.html">← 返回 DOMParcel 主页</a></p>
+      <h1>DOMParcel 隐私政策</h1>
+      <p>最后更新日期：2026-12-10</p>
+
+      <h2>1. 数据收集与传输</h2>
+      <p>
+        DOMParcel 是一款 <strong>100% 本地运行</strong> 的 Chrome
+        扩展程序。我们<strong>不收集、不存储、不出售，也不会向任何远程服务器或第三方上传</strong>你的浏览记录、网页内容、截图图像、剪贴板数据或个人身份信息。
+      </p>
+
+      <h2>2. 本地数据存储与自动清理</h2>
+      <ul>
+        <li>
+          <strong>本地截图缓存</strong>：你主动生成的网页长截图仅保存在当前浏览器的扩展本地
+          IndexedDB 中，用于工作台预览、切片与导出；超过 <strong>7 天</strong>
+          的本地记录会自动删除。
+        </li>
+        <li>
+          <strong>本地偏好设置</strong>：切片尺寸预设、图片格式与 PDF 页面参数保存在浏览器本地
+          <code>chrome.storage.local</code> 中，不会同步或上传至外部服务器。
+        </li>
+      </ul>
+
+      <h2>3. 权限用途说明</h2>
+      <ul>
+        <li>
+          <code>activeTab</code> /
+          <code>scripting</code>：仅在你主动点击扩展图标或快捷键时，在当前活动标签页读取已渲染的
+          HTML 以生成长截图。
+        </li>
+        <li>
+          <code>host_permissions (&lt;all_urls&gt;)</code
+          >：仅在生成截图期间，用于将当前网页引用的跨域图片或字体资源本地内联到长图中，避免跨域图片显示为空白；不会在后台静默访问或采集任何网页。
+        </li>
+        <li>
+          <code>tabs</code> / <code>downloads</code> /
+          <code>storage</code>：用于打开本地工作台标签页、将你导出的 PNG/JPG/ZIP/PDF
+          保存到本地磁盘，以及保存本地偏好与 7 天截图缓存。
+        </li>
+      </ul>
+
+      <hr />
+
+      <h1>DOMParcel Privacy Policy (English)</h1>
+      <p>Last Updated: December 10, 2026</p>
+
+      <h2>1. Zero Data Collection</h2>
+      <p>
+        DOMParcel runs <strong>100% locally inside your browser</strong>. We do
+        <strong>not</strong> collect, transmit, store remotely, or share any browsing history, page
+        content, screenshots, clipboard data, analytics, or personally identifiable information with
+        any server or third party.
+      </p>
+
+      <h2>2. Local Storage &amp; 7-Day Automatic Retention</h2>
+      <ul>
+        <li>
+          Captured screenshots are stored strictly inside your browser's local extension IndexedDB
+          for editing and export, and are automatically deleted after <strong>7 days</strong>.
+        </li>
+        <li>
+          User preferences (slice size preset, image format, PDF page dimensions) are stored locally
+          via <code>chrome.storage.local</code>.
+        </li>
+      </ul>
+
+      <h2>3. Permission Justification</h2>
+      <ul>
+        <li>
+          <code>activeTab</code> &amp; <code>scripting</code>: Used only when you explicitly trigger
+          a capture to render the current tab's live HTML into a full-page image.
+        </li>
+        <li>
+          <code>host_permissions (&lt;all_urls&gt;)</code>: Used solely during an active
+          user-initiated capture to inline cross-origin images and fonts referenced by the current
+          page so exported screenshots render completely without blank images. No background
+          tracking or remote data transmission occurs.
+        </li>
+        <li>
+          <code>tabs</code>, <code>downloads</code>, &amp; <code>storage</code>: Used to open the
+          local workbench tab, save your exported PNG/JPG/ZIP/PDF files locally, and persist local
+          preferences.
+        </li>
+      </ul>
+    </main>
+  </body>
+</html>

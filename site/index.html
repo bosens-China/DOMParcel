@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DOMParcel — 面向多模态 AI 的网页长截图与高清切片插件</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fafafa;
+        --card: #ffffff;
+        --border: #e4e4e7;
+        --text: #18181b;
+        --muted: #52525b;
+        --accent: #4f46e5;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #09090b;
+          --card: #18181b;
+          --border: #27272a;
+          --text: #fafafa;
+          --muted: #a1a1aa;
+          --accent: #818cf8;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Roboto, sans-serif;
+        line-height: 1.65;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 48px 20px 72px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        border: 1px solid var(--border);
+        background: var(--card);
+      }
+      h1 {
+        margin: 14px 0 12px;
+        font-size: 32px;
+        line-height: 1.2;
+      }
+      .lead {
+        margin: 0 0 28px;
+        font-size: 16px;
+        color: var(--muted);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin: 28px 0;
+      }
+      .card {
+        padding: 18px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--card);
+      }
+      .card h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+      }
+      .card p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      footer {
+        margin-top: 40px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="badge">Chrome Extension · 100% Local Processing</span>
+      <h1>DOMParcel</h1>
+      <p class="lead">
+        专为多模态 AI（ChatGPT、Google Gemini、Claude）打造的网页长截图工具。直接从已渲染 HTML
+        一次性生成完整长图，自动按 AI 清晰度上限切片微调，并支持一键导出高清多页 PDF 或切片 ZIP。
+      </p>
+
+      <div class="grid">
+        <div class="card">
+          <h2>HTML 直出完整长图</h2>
+          <p>
+            用户自行滑完页面后点击即可直接从已渲染 DOM
+            生成整张长截图，不滚屏、无调试提示条，自动内联跨域商品图。
+          </p>
+        </div>
+        <div class="card">
+          <h2>AI 清晰度自动切片</h2>
+          <p>
+            默认按 1568px 保守清晰度上限等比切分，防止超长图被 AI
+            压糊；支持自由拖拽切割线、裁首尾与跳过冗余段落。
+          </p>
+        </div>
+        <div class="card">
+          <h2>多页 PDF 与 ZIP 打包</h2>
+          <p>
+            切割线一次调好，直接复用于高清多页 PDF（单文件喂 AI）、自定义单页
+            PDF、单张秒复制与全部切片 ZIP 下载。
+          </p>
+        </div>
+        <div class="card">
+          <h2>完全本地 · 7 天自动清理</h2>
+          <p>
+            所有截图、切片与 PDF 均在本地浏览器内完成，零服务端上传；本地缓存截图超过 7
+            天自动清理不占空间。
+          </p>
+        </div>
+      </div>
+
+      <footer>
+        <a href="https://github.com/bosens-China/DOMParcel" target="_blank" rel="noreferrer"
+          >GitHub 仓库</a
+        >
+        <a href="./privacy.html">隐私政策 / Privacy Policy</a>
+        <span>MIT License © 2026 yliu</span>
+      </footer>
+    </main>
+  </body>
+</html>
