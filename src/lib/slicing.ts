@@ -5,7 +5,6 @@ export interface SlicePresetConfig {
   label: string;
   shortLabel: string;
   description: string;
-  /** null means no automatic slicing / no forced downscale */
   maxEdge: number | null;
 }
 
@@ -87,14 +86,27 @@ export function computeOutputDimensions(
 }
 
 /**
- * Compute evenly spaced Y cut points within [cropTop, cropBottom].
+ * 判断该切片导出后是否仍保持 AI 可清晰识别的字号宽度：
+ * 若用户手动合并出过长切片，受长边上限约束时宽度会被过度压窄，应提示而非误标“AI 高清”。
+ */
+export function isSliceAiClear(
+  slice: Pick<SliceSegment, 'outputWidth' | 'outputHeight'>,
+  sourceImageWidth: number,
+  maxEdge: number | null,
+): boolean {
+  if (maxEdge === null) {
+    return Math.max(slice.outputWidth, slice.outputHeight) <= 2048;
+  }
+  const idealWidth = Math.min(Math.max(1, Math.round(sourceImageWidth)), maxEdge);
+  return slice.outputWidth >= Math.round(idealWidth * 0.75);
+}
+
+/**
+ * 在 [cropTop, cropBottom] 内计算均匀切割线位置。
  *
- * Geometry note:
- * When an exported slice of source size (W x h) is proportionally fit inside `maxEdge`,
- * we want `h <= Math.max(maxEdge, W)`. That way:
- * - On 1x pages (W <= maxEdge): slices have height <= maxEdge, exported 1:1 with zero downscaling.
- * - On 2x Retina pages (W > maxEdge): slices are scaled by (maxEdge / W) to full maxEdge width,
- *   so allowing h up to W produces crisp square-ish maxEdge x maxEdge slices instead of tiny strips.
+ * 几何约束：切片源尺寸 (W × h) 缩放到 maxEdge 时，只要 h <= max(maxEdge, W)：
+ * - 1x 屏幕（W <= maxEdge）：高度 <= maxEdge，1:1 无损输出；
+ * - 2x Retina 屏幕（W > maxEdge）：按 maxEdge / W 等比缩放到满宽 maxEdge，避免切成过扁的细条。
  */
 export function computeAutoCutPoints(
   imageWidth: number,

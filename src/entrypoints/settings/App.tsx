@@ -1,26 +1,21 @@
 import { useEffect, useState } from 'react';
-import { useBoolean } from 'ahooks';
-import { Info, Monitor, Moon, Scissors, SlidersHorizontal, Sun, Trash2 } from 'lucide-react';
+import { Info, Monitor, Moon, Scissors, SlidersHorizontal, Sun } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input, NativeSelect } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/input';
+import { NumericInput } from '@/components/ui/numeric-input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/cn';
-import { formatBytes } from '@/lib/platform';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE, SLICE_PRESETS } from '@/lib/slicing';
 import {
   CAPTURE_RETENTION_DAYS,
-  clearAllCaptures,
   DEFAULT_PREFERENCES,
-  listCaptureSummaries,
   loadPreferences,
   savePreferences,
 } from '@/lib/storage';
 import type {
-  CaptureSummary,
   ImageExportFormat,
   SettingsTabId,
   SlicePresetId,
@@ -28,6 +23,7 @@ import type {
   UserPreferences,
 } from '@/lib/types';
 import { AboutTab } from './AboutTab';
+import { CacheManageCard } from './CacheManageCard';
 
 const THEME_OPTIONS: ReadonlyArray<{
   id: ThemeMode;
@@ -46,18 +42,23 @@ function readInitialTab(): SettingsTabId {
 }
 
 export function App() {
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<SettingsTabId>(readInitialTab);
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFERENCES);
-  const [captures, setCaptures] = useState<CaptureSummary[]>([]);
-  const [confirmClear, confirmClearActions] = useBoolean(false);
-  const [clearing, clearingActions] = useBoolean(false);
 
   useEffect(() => {
-    void Promise.all([loadPreferences(), listCaptureSummaries()]).then(([loaded, summaries]) => {
-      setPrefs(loaded);
-      setCaptures(summaries);
-    });
+    let active = true;
+    void loadPreferences()
+      .then((loaded) => {
+        if (active) setPrefs(loaded);
+      })
+      .catch(() => {
+        if (active) toast.error('读取偏好设置失败，已使用默认值');
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   function handleTabChange(next: string) {
@@ -69,32 +70,20 @@ export function App() {
   }
 
   async function updatePref(partial: Partial<UserPreferences>, feedback?: string) {
-    const next = await savePreferences(partial);
-    setPrefs(next);
-    if (feedback) {
-      toast.success(feedback);
-    }
-  }
-
-  async function handleClearCache() {
-    clearingActions.setTrue();
     try {
-      await clearAllCaptures();
-      setCaptures([]);
-      confirmClearActions.setFalse();
-      toast.success('已清空所有本地截图缓存');
+      const next = await savePreferences(partial);
+      setPrefs(next);
+      if (feedback) {
+        toast.success(feedback);
+      }
     } catch {
-      toast.error('清空缓存失败，请重试');
-    } finally {
-      clearingActions.setFalse();
+      toast.error('保存设置失败，请稍后重试');
     }
   }
-
-  const totalCacheBytes = captures.reduce((sum, item) => sum + item.byteSize, 0);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <Toaster position="top-center" richColors closeButton />
+      <Toaster position="top-center" theme={resolvedTheme} richColors closeButton />
 
       <header className="border-b border-border bg-card">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-5">
@@ -202,14 +191,14 @@ export function App() {
                     <span className="mb-1 block text-[11px] text-muted-foreground">
                       自定义上限 (px)
                     </span>
-                    <Input
-                      type="number"
+                    <NumericInput
+                      ariaLabel="默认自定义切片上限"
                       min={MIN_CUSTOM_MAX_EDGE}
                       max={MAX_CUSTOM_MAX_EDGE}
                       step={64}
                       value={prefs.customMaxEdge}
-                      onChange={(e) =>
-                        void updatePref({ customMaxEdge: Number(e.target.value) || 1568 })
+                      onCommit={(value) =>
+                        void updatePref({ customMaxEdge: value }, '已保存自定义清晰度上限')
                       }
                     />
                   </label>
@@ -234,14 +223,14 @@ export function App() {
                     <span className="mb-1 block text-[11px] text-muted-foreground">
                       PDF 宽度 (pt)
                     </span>
-                    <Input
-                      type="number"
+                    <NumericInput
+                      ariaLabel="默认 PDF 宽度"
                       min={200}
                       max={4000}
                       step={10}
                       value={prefs.pdfPageWidthPt}
-                      onChange={(e) =>
-                        void updatePref({ pdfPageWidthPt: Number(e.target.value) || 595 })
+                      onCommit={(value) =>
+                        void updatePref({ pdfPageWidthPt: value }, '已保存默认 PDF 宽度')
                       }
                     />
                   </label>
@@ -250,14 +239,14 @@ export function App() {
                     <span className="mb-1 block text-[11px] text-muted-foreground">
                       PDF 边距 (pt)
                     </span>
-                    <Input
-                      type="number"
+                    <NumericInput
+                      ariaLabel="默认 PDF 边距"
                       min={0}
                       max={120}
                       step={4}
                       value={prefs.pdfMarginPt}
-                      onChange={(e) =>
-                        void updatePref({ pdfMarginPt: Math.max(0, Number(e.target.value) || 0) })
+                      onCommit={(value) =>
+                        void updatePref({ pdfMarginPt: value }, '已保存默认 PDF 边距')
                       }
                     />
                   </label>
@@ -265,51 +254,7 @@ export function App() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>本地缓存管理</CardTitle>
-                <CardDescription>
-                  仅存于当前浏览器 IndexedDB，超过 {CAPTURE_RETENTION_DAYS} 天自动清理
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-muted-foreground">
-                  当前缓存：<strong className="text-foreground">{captures.length}</strong> 条截图 ·{' '}
-                  <strong className="text-foreground">{formatBytes(totalCacheBytes)}</strong>
-                </div>
-
-                {!confirmClear ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={captures.length === 0}
-                    onClick={confirmClearActions.setTrue}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>清空缓存</span>
-                  </Button>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={clearing}
-                      onClick={confirmClearActions.setFalse}
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={clearing}
-                      onClick={() => void handleClearCache()}
-                    >
-                      {clearing ? '清空中...' : '确认清空全部'}
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <CacheManageCard />
           </TabsContent>
 
           <TabsContent value="about">

@@ -3,14 +3,19 @@ import { toast } from 'sonner';
 import type { WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
 import { buildMultiPagePdf, buildSinglePagePdf, type PdfImageInput } from '@/lib/pdf-export';
 import { formatBytes, formatShortcut, sanitizeFilename } from '@/lib/platform';
-import { copyPngToClipboard, downloadBlob, renderRegion } from '@/lib/renderer';
+import {
+  copyPngToClipboard,
+  downloadBlob,
+  MAX_CANVAS_DIMENSION,
+  renderRegion,
+} from '@/lib/renderer';
 import type { ImageExportFormat, SliceSegment } from '@/lib/types';
 import { buildSlicesZip, type ZipFileEntry } from '@/lib/zip-export';
 
 export type ExportTaskKind = 'idle' | 'zip' | 'pdf-multi' | 'pdf-single';
 
 interface UseWorkbenchExportParams {
-  data: WorkbenchLoadedData | null;
+  data: WorkbenchLoadedData;
   slices: readonly SliceSegment[];
   cropTop: number;
   cropBottom: number;
@@ -19,7 +24,10 @@ interface UseWorkbenchExportParams {
   jpegQuality: number;
   pdfPageWidthPt: number;
   pdfMarginPt: number;
+  revision: number;
 }
+
+const EMPTY_SET: ReadonlySet<number> = new Set();
 
 export function useWorkbenchExport({
   data,
@@ -31,17 +39,20 @@ export function useWorkbenchExport({
   jpegQuality,
   pdfPageWidthPt,
   pdfMarginPt,
+  revision,
 }: UseWorkbenchExportParams) {
-  const [copiedIndexes, setCopiedIndexes] = useState<Set<number>>(new Set());
+  const [copiedRecord, setCopiedRecord] = useState<{ revision: number; indexes: Set<number> }>({
+    revision,
+    indexes: new Set(),
+  });
   const [busySliceIndex, setBusySliceIndex] = useState<number | null>(null);
   const [exportTask, setExportTask] = useState<ExportTaskKind>('idle');
 
-  function clearCopiedState() {
-    setCopiedIndexes(new Set());
-  }
+  const copiedIndexes: ReadonlySet<number> =
+    copiedRecord.revision === revision ? copiedRecord.indexes : EMPTY_SET;
 
   async function copySlice(slice: SliceSegment) {
-    if (!data || busySliceIndex !== null) return;
+    if (busySliceIndex !== null) return;
     setBusySliceIndex(slice.index);
     const toastId = toast.loading(`正在准备切片 #${slice.index + 1}...`);
     try {
@@ -53,7 +64,11 @@ export function useWorkbenchExport({
         'png',
       );
       await copyPngToClipboard(rendered.blob);
-      setCopiedIndexes((prev) => new Set(prev).add(slice.index));
+      setCopiedRecord((prev) => {
+        const next = prev.revision === revision ? new Set(prev.indexes) : new Set<number>();
+        next.add(slice.index);
+        return { revision, indexes: next };
+      });
       toast.success(
         `切片 #${slice.index + 1} 已复制（${rendered.width}×${rendered.height}），到 AI 按 ${formatShortcut('V')} 粘贴`,
         { id: toastId },
@@ -66,7 +81,7 @@ export function useWorkbenchExport({
   }
 
   async function downloadSlice(slice: SliceSegment) {
-    if (!data || busySliceIndex !== null) return;
+    if (busySliceIndex !== null) return;
     setBusySliceIndex(slice.index);
     const toastId = toast.loading(`正在导出切片 #${slice.index + 1}...`);
     try {
@@ -93,7 +108,7 @@ export function useWorkbenchExport({
   }
 
   async function exportSlicesZip() {
-    if (!data || exportTask !== 'idle') return;
+    if (exportTask !== 'idle') return;
     const enabled = slices.filter((slice) => slice.enabled);
     if (enabled.length === 0) {
       toast.error('请至少启用一张切片后再打包导出。');
@@ -125,7 +140,7 @@ export function useWorkbenchExport({
       }
 
       const zipBytes = buildSlicesZip(entries);
-      const zipBlob = new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' });
+      const zipBlob = new Blob([zipBytes], { type: 'application/zip' });
       downloadBlob(zipBlob, `${base}-slices.zip`);
       toast.success(`已导出 ZIP 压缩包（${enabled.length} 张图 · ${formatBytes(zipBlob.size)}）`, {
         id: toastId,
@@ -138,7 +153,7 @@ export function useWorkbenchExport({
   }
 
   async function exportMultiPagePdf() {
-    if (!data || exportTask !== 'idle') return;
+    if (exportTask !== 'idle') return;
     const enabled = slices.filter((slice) => slice.enabled);
     if (enabled.length === 0) {
       toast.error('请至少启用一张切片后再导出 PDF。');
@@ -173,7 +188,7 @@ export function useWorkbenchExport({
         marginPt: pdfMarginPt,
         title: data.capture.title,
       });
-      const pdfBlob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+      const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
       downloadBlob(pdfBlob, `${base}.pdf`);
       toast.success(`已导出高清多页 PDF（${pages.length} 页 · ${formatBytes(pdfBlob.size)}）`, {
         id: toastId,
@@ -186,7 +201,7 @@ export function useWorkbenchExport({
   }
 
   async function exportSinglePagePdf() {
-    if (!data || exportTask !== 'idle') return;
+    if (exportTask !== 'idle') return;
     setExportTask('pdf-single');
     const toastId = toast.loading('正在生成自定义单页长 PDF...');
     try {
@@ -212,9 +227,12 @@ export function useWorkbenchExport({
           title: data.capture.title,
         },
       );
-      const pdfBlob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+      const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
       downloadBlob(pdfBlob, `${base}-single-page.pdf`);
-      toast.success(`已导出自定义单页 PDF（1 页 · ${formatBytes(pdfBlob.size)}）`, {
+      const extraHint = rendered.clampedByCanvasLimit
+        ? `（原图超出 ${MAX_CANVAS_DIMENSION}px 画布上限，已自动等比微缩）`
+        : '';
+      toast.success(`已导出自定义单页 PDF（1 页 · ${formatBytes(pdfBlob.size)}）${extraHint}`, {
         id: toastId,
       });
     } catch (err) {
@@ -225,7 +243,6 @@ export function useWorkbenchExport({
   }
 
   function downloadFullOriginal() {
-    if (!data) return;
     const base = sanitizeFilename(data.capture.title);
     downloadBlob(data.capture.imageBlob, `${base}-full.png`);
     toast.success(`已下载完整原长图（${formatBytes(data.capture.imageBlob.size)}）`);
@@ -235,7 +252,6 @@ export function useWorkbenchExport({
     copiedIndexes,
     busySliceIndex,
     exportTask,
-    clearCopiedState,
     copySlice,
     downloadSlice,
     exportSlicesZip,

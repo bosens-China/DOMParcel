@@ -3,10 +3,16 @@ export const MAX_CAPTURE_PHYSICAL_WIDTH = 3200;
 const RESTRICTED_PROTOCOLS = [
   'chrome:',
   'chrome-extension:',
+  'chrome-search:',
+  'chrome-untrusted:',
   'edge:',
+  'edge-extension:',
   'about:',
   'devtools:',
   'view-source:',
+  'file:',
+  'blob:',
+  'data:',
 ];
 
 export function assertCapturableUrl(url: string | undefined): void {
@@ -14,8 +20,11 @@ export function assertCapturableUrl(url: string | undefined): void {
     throw new Error('当前标签页没有可截取的网页地址。');
   }
   const lower = url.toLowerCase();
+  if (lower.startsWith('file:')) {
+    throw new Error('本地文件页面（file://）受浏览器安全策略限制，请在普通网页中使用。');
+  }
   if (RESTRICTED_PROTOCOLS.some((protocol) => lower.startsWith(protocol))) {
-    throw new Error('浏览器内置页面不支持截图，请切换到普通网页后再试。');
+    throw new Error('浏览器内置或特殊协议页面不支持截图，请切换到普通网页后再试。');
   }
   if (
     lower.startsWith('https://chrome.google.com/webstore') ||
@@ -25,9 +34,19 @@ export function assertCapturableUrl(url: string | undefined): void {
   }
 }
 
+export function isSafeHttpUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function resolveCaptureScale(cssWidth: number, devicePixelRatio: number): number {
   const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
-  // Prefer integer scale (2 on Retina when width stays compact, otherwise 1) for sharp text.
+  // 优先取整数倍缩放，避免 1px 边框和中文字体发虚
   const preferred = safeDpr >= 1.75 ? 2 : 1;
   if (cssWidth * preferred > MAX_CAPTURE_PHYSICAL_WIDTH) {
     return 1;
@@ -48,12 +67,10 @@ export function isCrossOriginHttpUrl(rawUrl: string, pageOrigin: string): boolea
 }
 
 /**
- * Reads exact pixel width & height directly from the PNG IHDR header (bytes 16..23)
- * without having to decode the full image bitmap.
+ * 直接读取 PNG IHDR 头部的 24 字节获取像素宽高，避免二次解码整张大图。
  */
 export function readPngDimensions(bytes: Uint8Array): { width: number; height: number } | null {
   if (bytes.length < 24) return null;
-  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
   if (
     bytes[0] !== 0x89 ||
     bytes[1] !== 0x50 ||
@@ -83,9 +100,10 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function base64ToBytes(base64: string): Uint8Array {
+export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }

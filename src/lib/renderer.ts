@@ -3,16 +3,18 @@ import type { ImageExportFormat } from './types';
 
 export interface RenderedImage {
   blob: Blob;
-  bytes: Uint8Array;
+  bytes: Uint8Array<ArrayBuffer>;
   width: number;
   height: number;
   format: ImageExportFormat;
+  /** 当未指定 maxEdge 但源图超出浏览器 Canvas 安全上限而被缩放时为 true */
+  clampedByCanvasLimit: boolean;
 }
 
 /**
- * Browser Canvas safety ceiling for single-region exports.
+ * 浏览器 Canvas 单边安全上限，防止超长单页导出时出现静默黑图。
  */
-const MAX_CANVAS_DIMENSION = 16000;
+export const MAX_CANVAS_DIMENSION = 16000;
 
 export async function loadImageFromUrl(url: string): Promise<HTMLImageElement> {
   const img = new Image();
@@ -38,6 +40,8 @@ export async function renderRegion(
   );
   const sourceHeight = Math.max(1, clampedEnd - clampedStart);
 
+  const clampedByCanvasLimit =
+    maxEdge === null && Math.max(sourceWidth, sourceHeight) > MAX_CANVAS_DIMENSION;
   const effectiveMaxEdge =
     maxEdge === null ? MAX_CANVAS_DIMENSION : Math.min(maxEdge, MAX_CANVAS_DIMENSION);
 
@@ -98,6 +102,7 @@ export async function renderRegion(
     width: outputWidth,
     height: outputHeight,
     format,
+    clampedByCanvasLimit,
   };
 }
 

@@ -5,6 +5,7 @@ import {
   computeAutoCutPoints,
   computeOutputDimensions,
   insertCutPoint,
+  isSliceAiClear,
   moveCutPoint,
   resolveMaxEdge,
 } from './slicing';
@@ -67,5 +68,10 @@ describe('slicing', () => {
       outputHeight: 1568,
       scaleRatio: 0.5,
     });
+  });
+
+  it('flags heavily downscaled merged slices as not AI-clear', () => {
+    expect(isSliceAiClear({ outputWidth: 1200, outputHeight: 1500 }, 1200, 1568)).toBe(true);
+    expect(isSliceAiClear({ outputWidth: 226, outputHeight: 1568 }, 1440, 1568)).toBe(false);
   });
 });

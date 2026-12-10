@@ -14,19 +14,12 @@ declare global {
   }
 }
 
-interface CaptureTriggerResponse {
-  ok: true;
-  captureId: string;
-}
-
-interface CaptureTriggerError {
-  ok: false;
-  error: string;
-}
-
-type CaptureMessageResult = CaptureTriggerResponse | CaptureTriggerError;
+type CaptureMessageResult = { ok: true; captureId: string } | { ok: false; error: string };
 
 const UPLOAD_PACKET_BYTES = 1_500_000;
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
+let isRunningInTab = false;
 
 function resolvePageBackgroundColor(): string {
   const bodyBg = document.body ? getComputedStyle(document.body).backgroundColor : '';
@@ -42,7 +35,7 @@ function resolvePageBackgroundColor(): string {
 
 function reportProgress(message: string): void {
   void browser.runtime.sendMessage({ type: 'REPORT_CAPTURE_PROGRESS', message }).catch(() => {
-    // Ignore if popup is closed.
+    // 弹窗关闭时忽略进度上报失败
   });
 }
 
@@ -59,18 +52,30 @@ function extractFetchUrl(input: unknown): string | null {
   return null;
 }
 
+function extractFetchMethod(input: unknown, init?: RequestInit): string {
+  if (init?.method) return init.method.toUpperCase();
+  if (input && typeof input === 'object' && 'method' in input) {
+    const method = (input as { method?: unknown }).method;
+    if (typeof method === 'string') return method.toUpperCase();
+  }
+  return 'GET';
+}
+
 /**
- * Temporarily routes cross-origin resource fetches inside this isolated content script
- * through the extension background worker so e-commerce CDN images & fonts bypass CORS.
+ * 仅在当前隔离的扩展内容脚本环境中临时代理跨域 GET 请求到后台，
+ * 让电商 CDN 图片与字体绕过 CORS 限制，绝不触碰宿主页面自身的 window.fetch。
  */
 function installExtensionFetchProxy(): () => void {
   const originalFetch = window.fetch;
   const pageOrigin = window.location.origin;
-  const cache = new Map<string, Promise<{ bytes: Uint8Array; mimeType: string; status: number }>>();
+  const cache = new Map<
+    string,
+    Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string; status: number }>
+  >();
 
   async function fetchViaBackground(
     url: string,
-  ): Promise<{ bytes: Uint8Array; mimeType: string; status: number }> {
+  ): Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string; status: number }> {
     const existing = cache.get(url);
     if (existing) return existing;
 
@@ -89,7 +94,11 @@ function installExtensionFetchProxy(): () => void {
         mimeType: response.mimeType || 'application/octet-stream',
         status: response.status || 200,
       };
-    })();
+    })().catch((err) => {
+      // 失败结果不缓存，避免短暂抖动阻塞同 URL 的后续重试
+      cache.delete(url);
+      throw err;
+    });
 
     cache.set(url, task);
     return task;
@@ -97,18 +106,30 @@ function installExtensionFetchProxy(): () => void {
 
   const proxiedFetch: typeof window.fetch = async (...args) => {
     const [input, init] = args;
+    const signal = init?.signal;
+    if (signal?.aborted) {
+      throw new DOMException('请求已取消', 'AbortError');
+    }
+
     const rawUrl = extractFetchUrl(input);
-    const method = (init?.method ?? 'GET').toUpperCase();
+    const method = extractFetchMethod(input, init);
 
     if (rawUrl && method === 'GET' && isCrossOriginHttpUrl(rawUrl, pageOrigin)) {
       const absoluteUrl = new URL(rawUrl, window.location.href).href;
       try {
         const asset = await fetchViaBackground(absoluteUrl);
-        return new Response(new Uint8Array(asset.bytes), {
+        if (signal?.aborted) {
+          throw new DOMException('请求已取消', 'AbortError');
+        }
+        const body = NULL_BODY_STATUSES.has(asset.status) ? null : asset.bytes;
+        return new Response(body, {
           status: asset.status,
           headers: { 'content-type': asset.mimeType },
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw err;
+        }
         return Reflect.apply(originalFetch, window, args) as Promise<Response>;
       }
     }
@@ -145,7 +166,7 @@ function uploadSinglePngToBackground(payload: {
       try {
         port.disconnect();
       } catch {
-        // Ignore disconnect errors.
+        // 忽略已断开端口的重复关闭
       }
       reject(new Error(message));
     };
@@ -200,7 +221,28 @@ function uploadSinglePngToBackground(payload: {
   });
 }
 
+function summarizeCaptureWarnings(
+  warnings: ReadonlyArray<{ code: string; message: string }>,
+): string[] {
+  const messages = new Set<string>();
+  for (const item of warnings) {
+    if (item.code === 'canvas-clamp' || item.code === 'raster-clamp') {
+      messages.add('页面超过浏览器单画布高度上限，已自动等比微缩以保证整图完整渲染。');
+    } else if (item.code === 'iframe-cross-origin') {
+      messages.add('页面包含受安全限制的跨域内嵌框架（iframe），相关区域可能无法完整显示。');
+    } else if (item.code === 'image-fallback' || item.code === 'canvas-tainted') {
+      messages.add('个别外站图片因防盗链或网络受限未能内联，已按降级方式渲染。');
+    }
+  }
+  return [...messages];
+}
+
 async function runHtmlLongScreenshot(): Promise<string> {
+  if (isRunningInTab) {
+    throw new Error('当前页面正在生成长截图，请稍候...');
+  }
+
+  isRunningInTab = true;
   const docEl = document.documentElement;
   const cssWidth = Math.max(docEl.clientWidth || window.innerWidth || 1280, 1);
   const cssHeight = Math.max(
@@ -232,9 +274,7 @@ async function runHtmlLongScreenshot(): Promise<string> {
 
     const pixelWidth = dims?.width ?? Math.round(capture.meta.targetW * scale);
     const pixelHeight = dims?.height ?? Math.round(capture.meta.targetH * scale);
-    const warnings = capture.warnings
-      .filter((w) => w.code === 'iframe-cross-origin' || w.code === 'canvas-tainted')
-      .map((w) => w.message);
+    const warnings = summarizeCaptureWarnings(capture.warnings);
 
     reportProgress('正在写入本地工作台...');
     return await uploadSinglePngToBackground({
@@ -250,6 +290,7 @@ async function runHtmlLongScreenshot(): Promise<string> {
     });
   } finally {
     restoreFetch();
+    isRunningInTab = false;
   }
 }
 
@@ -268,7 +309,7 @@ export default defineUnlistedScript(() => {
       if (
         !message ||
         typeof message !== 'object' ||
-        (message as { type?: string }).type !== 'RUN_HTML_CAPTURE'
+        (message as { type?: unknown }).type !== 'RUN_HTML_CAPTURE'
       ) {
         return undefined;
       }

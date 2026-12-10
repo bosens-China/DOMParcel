@@ -1,4 +1,9 @@
-import { assertCapturableUrl, base64ToBytes, bytesToBase64 } from '@/lib/html-capture-utils';
+import {
+  assertCapturableUrl,
+  base64ToBytes,
+  bytesToBase64,
+  isSafeHttpUrl,
+} from '@/lib/html-capture-utils';
 import { pruneExpiredCaptures, saveCapture } from '@/lib/storage';
 import type {
   CaptureProgress,
@@ -8,35 +13,21 @@ import type {
   SettingsTabId,
 } from '@/lib/types';
 
-interface UploadStartMessage {
-  kind: 'start';
-  meta: {
-    url: string;
-    title: string;
-    cssWidth: number;
-    cssHeight: number;
-    scale: number;
-    pixelWidth: number;
-    pixelHeight: number;
-    warnings: string[];
-  };
+interface UploadMeta {
+  url: string;
+  title: string;
+  cssWidth: number;
+  cssHeight: number;
+  scale: number;
+  pixelWidth: number;
+  pixelHeight: number;
+  warnings: string[];
 }
 
-interface UploadPacketMessage {
-  kind: 'packet';
-  base64: string;
-}
+const PROXY_TIMEOUT_MS = 15_000;
+const MAX_PROXY_ASSET_BYTES = 20 * 1024 * 1024;
 
-interface UploadEndMessage {
-  kind: 'end';
-}
-
-type UploadPortMessage = UploadStartMessage | UploadPacketMessage | UploadEndMessage;
-
-let activeProgress: CaptureProgress = {
-  status: 'idle',
-};
-
+let activeProgress: CaptureProgress = { status: 'idle' };
 let isCapturing = false;
 
 async function openWorkbenchTab(captureId: string): Promise<void> {
@@ -61,20 +52,42 @@ async function openSettingsTab(tab: SettingsTabId = 'general'): Promise<void> {
   await browser.tabs.create({ url: targetUrl });
 }
 
+function formatCaptureError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : '';
+  if (/cannot access|extensions gallery|restricted|missing host permission/i.test(raw)) {
+    return '当前页面受浏览器安全策略限制，无法注入截图脚本，请切换到普通网页后再试。';
+  }
+  if (/receiving end does not exist|could not establish connection/i.test(raw)) {
+    return '页面尚未就绪或已刷新，请稍后重试。';
+  }
+  return raw || '生成长截图失败，请重试。';
+}
+
 async function handleProxyFetch(url: string): Promise<ProxyFetchResponse> {
+  if (!isSafeHttpUrl(url)) {
+    return { ok: false, error: '仅允许代理 HTTP/HTTPS 资源' };
+  }
+
   try {
     const response = await fetch(url, {
       credentials: 'include',
       cache: 'force-cache',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
     });
     if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status,
-        error: `HTTP ${response.status}`,
-      };
+      return { ok: false, status: response.status, error: `HTTP ${response.status}` };
     }
+
+    const declaredLen = Number(response.headers.get('content-length') ?? 0);
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_PROXY_ASSET_BYTES) {
+      return { ok: false, error: '单个资源体积超过 20 MB 限制' };
+    }
+
     const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_PROXY_ASSET_BYTES) {
+      return { ok: false, error: '单个资源体积超过 20 MB 限制' };
+    }
+
     const mimeType = response.headers.get('content-type') || 'application/octet-stream';
     return {
       ok: true,
@@ -103,10 +116,7 @@ async function runCaptureForActiveTab(): Promise<string> {
   assertCapturableUrl(activeTab.url);
 
   isCapturing = true;
-  activeProgress = {
-    status: 'capturing',
-    message: '正在准备 HTML 渲染引擎...',
-  };
+  activeProgress = { status: 'capturing', message: '正在准备 HTML 渲染引擎...' };
 
   try {
     await browser.scripting.executeScript({
@@ -122,23 +132,30 @@ async function runCaptureForActiveTab(): Promise<string> {
       throw new Error(result?.error ?? '基于 HTML 渲染长截图失败，请刷新页面后重试。');
     }
 
-    activeProgress = {
-      status: 'done',
-      message: '长截图已生成',
-    };
-
-    await openWorkbenchTab(result.captureId);
+    activeProgress = { status: 'done', message: '长截图已生成' };
     return result.captureId;
   } catch (error) {
-    const message = error instanceof Error ? error.message : '生成长截图失败，请重试。';
-    activeProgress = {
-      status: 'error',
-      message,
-    };
-    throw error;
+    const message = formatCaptureError(error);
+    activeProgress = { status: 'error', message };
+    throw new Error(message);
   } finally {
     isCapturing = false;
   }
+}
+
+function isValidUploadMeta(value: unknown): value is UploadMeta {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.url === 'string' &&
+    typeof v.title === 'string' &&
+    typeof v.cssWidth === 'number' &&
+    typeof v.cssHeight === 'number' &&
+    typeof v.scale === 'number' &&
+    typeof v.pixelWidth === 'number' &&
+    typeof v.pixelHeight === 'number' &&
+    Array.isArray(v.warnings)
+  );
 }
 
 export default defineBackground(() => {
@@ -161,32 +178,59 @@ export default defineBackground(() => {
   browser.runtime.onConnect.addListener((port) => {
     if (port.name !== 'domparcel-capture-upload') return;
 
-    let meta: UploadStartMessage['meta'] | null = null;
-    const packets: Uint8Array[] = [];
+    let meta: UploadMeta | null = null;
+    let disconnected = false;
+    const packets: Uint8Array<ArrayBuffer>[] = [];
+
+    const safePost = (payload: Record<string, unknown>) => {
+      if (disconnected) return;
+      try {
+        port.postMessage(payload);
+      } catch {
+        // 标签页提前关闭时静默忽略
+      }
+    };
+
+    port.onDisconnect.addListener(() => {
+      disconnected = true;
+      packets.length = 0;
+    });
 
     port.onMessage.addListener((raw: unknown) => {
       if (!raw || typeof raw !== 'object' || !('kind' in raw)) return;
-      const msg = raw as UploadPortMessage;
+      const msg = raw as Record<string, unknown>;
 
       if (msg.kind === 'start') {
+        if (!isValidUploadMeta(msg.meta)) {
+          safePost({ ok: false, error: '截图元数据格式无效。' });
+          return;
+        }
         meta = msg.meta;
         packets.length = 0;
         return;
       }
 
       if (msg.kind === 'packet') {
-        packets.push(base64ToBytes(msg.base64));
+        if (typeof msg.base64 !== 'string') {
+          safePost({ ok: false, error: '截图数据包格式无效。' });
+          return;
+        }
+        try {
+          packets.push(base64ToBytes(msg.base64));
+        } catch {
+          safePost({ ok: false, error: '截图数据包解码失败。' });
+        }
         return;
       }
 
       if (msg.kind === 'end') {
         if (!meta) {
-          port.postMessage({ ok: false, error: '缺少截图元数据。' });
+          safePost({ ok: false, error: '缺少截图元数据。' });
           return;
         }
         const captureId = crypto.randomUUID();
-        const blobParts = packets.map((packet) => new Uint8Array(packet));
-        const imageBlob = new Blob(blobParts, { type: 'image/png' });
+        const imageBlob = new Blob(packets, { type: 'image/png' });
+        packets.length = 0;
 
         activeProgress = { status: 'saving', message: '正在保存到本地工作台...' };
 
@@ -203,11 +247,13 @@ export default defineBackground(() => {
           imageBlob,
           warnings: meta.warnings,
         })
-          .then(() => {
-            port.postMessage({ ok: true, captureId });
+          .then(async () => {
+            // 在上传落盘后直接打开工作台，即使 MV3 Service Worker 中途重启也不会漏开标签页
+            await openWorkbenchTab(captureId);
+            safePost({ ok: true, captureId });
           })
           .catch((error) => {
-            port.postMessage({
+            safePost({
               ok: false,
               error: error instanceof Error ? error.message : '保存长截图失败。',
             });
@@ -226,14 +272,14 @@ export default defineBackground(() => {
         return undefined;
       }
 
-      const req = message as RuntimeRequest;
+      const req = message as Partial<RuntimeRequest>;
 
       if (req.type === 'GET_CAPTURE_STATUS') {
         sendResponse({ ok: true, progress: activeProgress });
         return undefined;
       }
 
-      if (req.type === 'REPORT_CAPTURE_PROGRESS') {
+      if (req.type === 'REPORT_CAPTURE_PROGRESS' && typeof req.message === 'string') {
         if (isCapturing) {
           activeProgress = { status: 'capturing', message: req.message };
         }
@@ -241,13 +287,14 @@ export default defineBackground(() => {
         return undefined;
       }
 
-      if (req.type === 'PROXY_FETCH_ASSET') {
+      if (req.type === 'PROXY_FETCH_ASSET' && typeof req.url === 'string') {
         void handleProxyFetch(req.url).then((res) => sendResponse(res));
         return true;
       }
 
       if (req.type === 'OPEN_SETTINGS') {
-        void openSettingsTab(req.tab)
+        const tab: SettingsTabId = req.tab === 'about' ? 'about' : 'general';
+        void openSettingsTab(tab)
           .then(() => sendResponse({ ok: true }))
           .catch((error) =>
             sendResponse({
@@ -258,7 +305,7 @@ export default defineBackground(() => {
         return true;
       }
 
-      if (req.type === 'OPEN_WORKBENCH') {
+      if (req.type === 'OPEN_WORKBENCH' && typeof req.captureId === 'string') {
         void openWorkbenchTab(req.captureId)
           .then(() => sendResponse({ ok: true }))
           .catch((error) =>

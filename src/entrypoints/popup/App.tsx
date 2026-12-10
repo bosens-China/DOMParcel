@@ -8,6 +8,7 @@ import {
   Info,
   Loader2,
   Moon,
+  RefreshCw,
   Scissors,
   Settings,
   Sparkles,
@@ -17,8 +18,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ActionTooltip } from '@/components/ui/tooltip';
+import { useCaptureShortcut } from '@/hooks/useCaptureShortcut';
 import { useTheme } from '@/hooks/useTheme';
-import { formatRelativeTime, formatShortcut } from '@/lib/platform';
+import { formatRelativeTime } from '@/lib/platform';
 import { SLICE_PRESETS } from '@/lib/slicing';
 import {
   CAPTURE_RETENTION_DAYS,
@@ -40,32 +42,63 @@ const QUICK_PRESETS: readonly SlicePresetId[] = ['conservative', 'chatgpt', 'ori
 
 export function App() {
   const { resolvedTheme, toggleLightDark } = useTheme();
+  const captureShortcut = useCaptureShortcut();
+
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [recent, setRecent] = useState<CaptureSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
   const [capturing, setCapturing] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const captureShortcut = formatShortcut('S', { alt: true, shift: true });
-
   useEffect(() => {
     let mounted = true;
-    Promise.all([loadPreferences(), listCaptureSummaries()])
-      .then(([loadedPrefs, summaries]) => {
-        if (!mounted) return;
-        setPrefs(loadedPrefs);
-        setRecent(summaries.slice(0, 3));
+    void loadPreferences()
+      .then((loaded) => {
+        if (mounted) setPrefs(loaded);
       })
-      .catch(() => undefined)
-      .finally(() => {
-        if (mounted) setLoadingList(false);
-      });
+      .catch(() => undefined);
+
+    void browser.runtime
+      .sendMessage({ type: 'GET_CAPTURE_STATUS' })
+      .then((res: RuntimeResponse | undefined) => {
+        if (!mounted || !res?.ok || !res.progress) return;
+        if (res.progress.status === 'capturing' || res.progress.status === 'saving') {
+          setCapturing(true);
+          setProgressText(res.progress.message ?? '渲染中...');
+        }
+      })
+      .catch(() => undefined);
 
     return () => {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      try {
+        const summaries = await listCaptureSummaries(3);
+        if (!mounted) return;
+        setRecent(summaries);
+        setListError(null);
+      } catch {
+        if (mounted) {
+          setListError('读取本地截图记录失败');
+        }
+      } finally {
+        if (mounted) setLoadingList(false);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [reloadTick]);
 
   useInterval(
     () => {
@@ -73,8 +106,18 @@ export function App() {
         .sendMessage({ type: 'GET_CAPTURE_STATUS' })
         .then((res: RuntimeResponse | undefined) => {
           const progress: CaptureProgress | undefined = res && res.ok ? res.progress : undefined;
-          if (progress?.message) {
+          if (!progress) return;
+          if (progress.message) {
             setProgressText(progress.message);
+          }
+          if (progress.status === 'done' || progress.status === 'idle') {
+            setCapturing(false);
+            setProgressText('');
+            setLoadingList(true);
+            setReloadTick((t) => t + 1);
+          } else if (progress.status === 'error') {
+            setCapturing(false);
+            setErrorMessage(progress.message ?? '截图失败，请稍后重试。');
           }
         })
         .catch(() => undefined);
@@ -84,7 +127,11 @@ export function App() {
 
   async function handleSelectPreset(preset: SlicePresetId) {
     setPrefs((prev) => ({ ...prev, defaultPreset: preset }));
-    await savePreferences({ defaultPreset: preset });
+    try {
+      await savePreferences({ defaultPreset: preset });
+    } catch {
+      setErrorMessage('保存默认清晰度失败，请稍后重试。');
+    }
   }
 
   async function handleCapture() {
@@ -130,8 +177,20 @@ export function App() {
   }
 
   async function handleOpenSettings(tab: SettingsTabId) {
-    await browser.runtime.sendMessage({ type: 'OPEN_SETTINGS', tab });
-    window.close();
+    setErrorMessage(null);
+    try {
+      const response = (await browser.runtime.sendMessage({
+        type: 'OPEN_SETTINGS',
+        tab,
+      })) as RuntimeResponse | undefined;
+      if (response && !response.ok) {
+        setErrorMessage(response.error);
+        return;
+      }
+      window.close();
+    } catch {
+      setErrorMessage('无法打开设置页，请重试。');
+    }
   }
 
   return (
@@ -265,6 +324,21 @@ export function App() {
         {loadingList ? (
           <div className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
             读取中...
+          </div>
+        ) : listError ? (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+            <span>{listError}</span>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                setLoadingList(true);
+                setReloadTick((t) => t + 1);
+              }}
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>重试</span>
+            </Button>
           </div>
         ) : recent.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">

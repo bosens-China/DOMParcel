@@ -2,6 +2,7 @@ import { ExternalLink, Heart, Keyboard, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useCaptureShortcut } from '@/hooks/useCaptureShortcut';
 import { formatShortcut } from '@/lib/platform';
 import { CAPTURE_RETENTION_DAYS } from '@/lib/storage';
 
@@ -19,8 +20,10 @@ function getExtensionVersion(): string {
 
 export function AboutTab() {
   const version = getExtensionVersion();
+  const captureShortcut = useCaptureShortcut();
+
   const shortcuts = [
-    { label: '基于 HTML 生成当前页长图', key: formatShortcut('S', { alt: true, shift: true }) },
+    { label: '基于 HTML 生成当前页长图', key: captureShortcut },
     { label: '导出高清多页 PDF', key: formatShortcut('E') },
     { label: '全部切片打包 ZIP', key: formatShortcut('S') },
     { label: '复制当前选中切片', key: formatShortcut('C') },
@@ -65,7 +68,7 @@ export function AboutTab() {
             <li>先手动把网页滑到你想看的位置，确保懒加载商品图全部显示出来。</li>
             <li>点击浏览器工具栏 DOMParcel 图标（或快捷键），直接从已渲染 HTML 生成整张长图。</li>
             <li>
-              在工作台「整图裁剪」页拖绿色条裁首尾、拖紫色线微调切片，也可切到「切片预览」页逐张核对实际效果。
+              在工作台「整图切割」页拖绿色条裁首尾、拖紫色线微调切片，也可切到「切片预览」页逐张核对实际效果。
             </li>
             <li>
               悬停或点击右上角「导出」，一键拿到高清多页 PDF（推荐喂 AI）、自定义单页 PDF 或切片
@@ -81,7 +84,7 @@ export function AboutTab() {
             <Keyboard className="h-4 w-4 text-primary" />
             <span>当前平台快捷键</span>
           </CardTitle>
-          <CardDescription>已按你当前操作系统自动适配按键</CardDescription>
+          <CardDescription>已按你当前浏览器设置与操作系统自动适配按键</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

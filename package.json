@@ -43,7 +43,7 @@
     "pre-commit": "pnpm exec lint-staged"
   },
   "lint-staged": {
-    "*.{ts,tsx,js,mjs,json,css,md,html}": [
+    "*.{ts,tsx,js,mjs,json,css,md,html,yml,yaml}": [
       "prettier --write"
     ]
   },
@@ -76,7 +76,7 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "eslint": "^9.27.0",
     "eslint-config-prettier": "^10.1.5",
-    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^16.1.0",
     "lint-staged": "^16.1.0",
     "prettier": "^3.5.3",

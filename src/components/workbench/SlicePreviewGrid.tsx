@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import { formatShortcut } from '@/lib/platform';
+import { isSliceAiClear } from '@/lib/slicing';
 import type { SliceSegment } from '@/lib/types';
 
 interface SliceThumbnailProps {
@@ -78,6 +79,7 @@ export function SlicePreviewGrid({
   const enabledCount = slices.filter((item) => item.enabled).length;
   const copyShortcut = formatShortcut('C');
   const pasteShortcut = formatShortcut('V');
+  const anySliceBusy = busySliceIndex !== null;
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-6">
@@ -104,16 +106,23 @@ export function SlicePreviewGrid({
           const isSelected = activeSliceIndex === slice.index;
           const isCopied = copiedIndexes.has(slice.index);
           const isBusy = busySliceIndex === slice.index;
-          const longestEdge = Math.max(slice.outputWidth, slice.outputHeight);
-          const isAiSafe =
-            resolvedMaxEdge !== null ? longestEdge <= resolvedMaxEdge : longestEdge <= 2048;
+          const isAiClear = isSliceAiClear(slice, sourceImage.naturalWidth, resolvedMaxEdge);
 
           return (
             <Card
               key={slice.index}
+              role="button"
+              tabIndex={0}
+              aria-label={`选择切片 #${slice.index + 1}`}
               onClick={() => onSelectSlice(slice.index)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelectSlice(slice.index);
+                }
+              }}
               className={cn(
-                'flex cursor-pointer flex-col overflow-hidden transition-all',
+                'flex cursor-pointer flex-col overflow-hidden transition-all focus-visible:outline-2 focus-visible:outline-ring',
                 isSelected && 'ring-2 ring-primary',
                 !slice.enabled && 'opacity-55',
               )}
@@ -121,8 +130,8 @@ export function SlicePreviewGrid({
               <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="text-xs font-semibold">#{slice.index + 1}</span>
-                  <Badge variant={isAiSafe ? 'success' : 'warning'}>
-                    {isAiSafe ? 'AI 高清' : '超长图'}
+                  <Badge variant={isAiClear ? 'success' : 'warning'}>
+                    {isAiClear ? 'AI 高清' : '高度过长'}
                   </Badge>
                   <span className="truncate text-[11px] text-muted-foreground">
                     {slice.outputWidth}×{slice.outputHeight}
@@ -154,7 +163,7 @@ export function SlicePreviewGrid({
                     <Button
                       variant={isCopied ? 'success' : 'secondary'}
                       size="icon-sm"
-                      disabled={isBusy}
+                      disabled={anySliceBusy}
                       aria-label="复制切片"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -175,7 +184,7 @@ export function SlicePreviewGrid({
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      disabled={isBusy}
+                      disabled={anySliceBusy}
                       aria-label="下载切片"
                       onClick={(e) => {
                         e.stopPropagation();

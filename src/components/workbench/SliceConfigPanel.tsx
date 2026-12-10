@@ -1,7 +1,8 @@
 import { RotateCcw, Scissors, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input, NativeSelect } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/input';
+import { NumericInput } from '@/components/ui/numeric-input';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE, SLICE_PRESETS } from '@/lib/slicing';
@@ -102,13 +103,13 @@ export function SliceConfigPanel({
             {preset === 'custom' && (
               <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-2">
                 <span className="text-xs text-muted-foreground">长边上限 (px)</span>
-                <Input
-                  type="number"
+                <NumericInput
+                  ariaLabel="自定义切片长边上限"
                   min={MIN_CUSTOM_MAX_EDGE}
                   max={MAX_CUSTOM_MAX_EDGE}
                   step={64}
                   value={customMaxEdge}
-                  onChange={(e) => onChangeCustomMaxEdge(Number(e.target.value) || 1568)}
+                  onCommit={onChangeCustomMaxEdge}
                   className="ml-auto w-24 text-right"
                 />
               </div>
@@ -136,25 +137,25 @@ export function SliceConfigPanel({
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
                 <span className="mb-1 block text-[11px] text-muted-foreground">PDF 宽 (pt)</span>
-                <Input
-                  type="number"
+                <NumericInput
+                  ariaLabel="PDF 页面宽度"
                   min={200}
                   max={4000}
                   step={10}
                   value={pdfPageWidthPt}
-                  onChange={(e) => onChangePdfPageWidth(Number(e.target.value) || 595)}
+                  onCommit={onChangePdfPageWidth}
                 />
               </label>
 
               <label className="block">
                 <span className="mb-1 block text-[11px] text-muted-foreground">PDF 边距 (pt)</span>
-                <Input
-                  type="number"
+                <NumericInput
+                  ariaLabel="PDF 页面边距"
                   min={0}
                   max={120}
                   step={4}
                   value={pdfMarginPt}
-                  onChange={(e) => onChangePdfMargin(Math.max(0, Number(e.target.value) || 0))}
+                  onCommit={onChangePdfMargin}
                 />
               </label>
             </div>

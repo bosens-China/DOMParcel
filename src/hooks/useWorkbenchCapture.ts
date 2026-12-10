@@ -46,11 +46,13 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
             if (requestedId) {
               return getCapture(requestedId);
             }
-            const summaries = await listCaptureSummaries();
+            const summaries = await listCaptureSummaries(1);
             const latest = summaries[0];
             return latest ? getCapture(latest.id) : undefined;
           })(),
         ]);
+
+        if (cancelled) return;
 
         if (!targetRecord || !(targetRecord.imageBlob instanceof Blob)) {
           throw new Error('未找到对应的长截图数据，可能已被清理。请回到网页重新点击插件生成。');
@@ -63,6 +65,7 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
 
         if (cancelled) {
           URL.revokeObjectURL(imageUrl);
+          allocatedUrl = null;
           return;
         }
 
@@ -79,6 +82,10 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
           preferences,
         });
       } catch (err) {
+        if (allocatedUrl) {
+          URL.revokeObjectURL(allocatedUrl);
+          allocatedUrl = null;
+        }
         if (!cancelled) {
           setError(err instanceof Error ? err.message : '加载长截图失败，请重试。');
           setData(null);
@@ -96,6 +103,7 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
       cancelled = true;
       if (allocatedUrl) {
         URL.revokeObjectURL(allocatedUrl);
+        allocatedUrl = null;
       }
     };
   }, [reloadTick]);

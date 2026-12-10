@@ -2,12 +2,11 @@ import { PDFDocument } from 'pdf-lib';
 import type { ImageExportFormat } from './types';
 
 /**
- * PDF 1.7 default user-unit page limit is 14,400 pt (200 inches).
- * Keeping custom pages within this limit guarantees reliable rendering in Chrome,
- * macOS Preview, Adobe Reader, ChatGPT, and Gemini.
+ * PDF 1.7 默认用户单位单页上限为 14,400 pt（200 英寸），
+ * 限制在此范围内可确保 Chrome、macOS 预览与多模态 AI 稳定解析。
  */
 export const MAX_PDF_PAGE_DIMENSION_PT = 14400;
-export const DEFAULT_PDF_PAGE_WIDTH_PT = 595; // Standard A4 width in pt
+export const DEFAULT_PDF_PAGE_WIDTH_PT = 595;
 
 export interface PdfImageInput {
   bytes: Uint8Array;
@@ -17,9 +16,7 @@ export interface PdfImageInput {
 }
 
 export interface PdfBuildOptions {
-  /** Target page width in PDF points (1 pt = 1/72 inch). Default: 595 pt */
   pageWidthPt?: number;
-  /** Page margin in PDF points on all four sides. Default: 0 pt (full bleed) */
   marginPt?: number;
   title?: string;
 }
@@ -36,10 +33,12 @@ export function computePdfPageLayout(
   drawHeight: number;
   margin: number;
 } {
-  const safeMargin = Math.max(0, Math.min(120, Math.round(marginPt)));
+  const safeInputMargin = Number.isFinite(marginPt) ? marginPt : 0;
+  const safeInputWidth = Number.isFinite(pageWidthPt) ? pageWidthPt : DEFAULT_PDF_PAGE_WIDTH_PT;
+  const safeMargin = Math.max(0, Math.min(120, Math.round(safeInputMargin)));
   const requestedPageWidth = Math.max(
     safeMargin * 2 + 100,
-    Math.min(MAX_PDF_PAGE_DIMENSION_PT, Math.round(pageWidthPt)),
+    Math.min(MAX_PDF_PAGE_DIMENSION_PT, Math.round(safeInputWidth)),
   );
   const contentWidth = requestedPageWidth - safeMargin * 2;
   const aspectRatio = Math.max(1, imageHeight) / Math.max(1, imageWidth);
@@ -70,7 +69,7 @@ export function computePdfPageLayout(
 export async function buildMultiPagePdf(
   images: readonly PdfImageInput[],
   options: PdfBuildOptions = {},
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   if (images.length === 0) {
     throw new Error('至少需要一张切片才能导出 PDF。');
   }
@@ -101,12 +100,13 @@ export async function buildMultiPagePdf(
     });
   }
 
-  return pdfDoc.save();
+  const saved = await pdfDoc.save();
+  return new Uint8Array(saved);
 }
 
 export async function buildSinglePagePdf(
   image: PdfImageInput,
   options: PdfBuildOptions = {},
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   return buildMultiPagePdf([image], options);
 }

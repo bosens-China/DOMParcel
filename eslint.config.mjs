@@ -18,11 +18,8 @@ export default tseslint.config(
         ...globals.es2022,
       },
     },
-    plugins: {
-      'react-hooks': reactHooks,
-    },
+    extends: [reactHooks.configs.flat['recommended-latest']],
     rules: {
-      ...reactHooks.configs.recommended.rules,
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },

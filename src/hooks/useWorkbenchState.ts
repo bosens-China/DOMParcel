@@ -10,126 +10,115 @@ import {
   normalizeCutPoints,
   resolveMaxEdge,
 } from '@/lib/slicing';
-import { DEFAULT_PREFERENCES, savePreferences } from '@/lib/storage';
+import { savePreferences } from '@/lib/storage';
 import type { ImageExportFormat, SlicePresetId } from '@/lib/types';
 
-export function useWorkbenchState(data: WorkbenchLoadedData | null, onResetCopied: () => void) {
-  const [preset, setPreset] = useState<SlicePresetId>(DEFAULT_PREFERENCES.defaultPreset);
-  const [customMaxEdge, setCustomMaxEdge] = useState(DEFAULT_PREFERENCES.customMaxEdge);
-  const [imageFormat, setImageFormat] = useState<ImageExportFormat>(
-    DEFAULT_PREFERENCES.imageFormat,
-  );
-  const [jpegQuality, setJpegQuality] = useState(DEFAULT_PREFERENCES.jpegQuality);
-  const [pdfPageWidthPt, setPdfPageWidthPt] = useState(DEFAULT_PREFERENCES.pdfPageWidthPt);
-  const [pdfMarginPt, setPdfMarginPt] = useState(DEFAULT_PREFERENCES.pdfMarginPt);
+export function useWorkbenchState(data: WorkbenchLoadedData) {
+  const { capture, preferences } = data;
+
+  const [preset, setPreset] = useState<SlicePresetId>(preferences.defaultPreset);
+  const [customMaxEdge, setCustomMaxEdge] = useState(preferences.customMaxEdge);
+  const [imageFormat, setImageFormat] = useState<ImageExportFormat>(preferences.imageFormat);
+  const [pdfPageWidthPt, setPdfPageWidthPt] = useState(preferences.pdfPageWidthPt);
+  const [pdfMarginPt, setPdfMarginPt] = useState(preferences.pdfMarginPt);
 
   const [cropTop, setCropTop] = useState(0);
-  const [cropBottom, setCropBottom] = useState(0);
-  const [cutPoints, setCutPoints] = useState<number[]>([]);
-  const [disabledIndexes, setDisabledIndexes] = useState<Set<number>>(new Set());
+  const [cropBottom, setCropBottom] = useState(capture.pixelHeight);
+  const [cutPoints, setCutPoints] = useState<number[]>(() =>
+    computeAutoCutPoints(
+      capture.pixelWidth,
+      0,
+      capture.pixelHeight,
+      resolveMaxEdge(preferences.defaultPreset, preferences.customMaxEdge),
+    ),
+  );
+  const [disabledIndexes, setDisabledIndexes] = useState<Set<number>>(() => new Set());
   const [activeSliceIndex, setActiveSliceIndex] = useState<number | null>(0);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    if (!data) return;
-    const { capture, preferences } = data;
-    const maxEdge = resolveMaxEdge(preferences.defaultPreset, preferences.customMaxEdge);
-
-    setPreset(preferences.defaultPreset);
-    setCustomMaxEdge(preferences.customMaxEdge);
-    setImageFormat(preferences.imageFormat);
-    setJpegQuality(preferences.jpegQuality);
-    setPdfPageWidthPt(preferences.pdfPageWidthPt);
-    setPdfMarginPt(preferences.pdfMarginPt);
-
-    setCropTop(0);
-    setCropBottom(capture.pixelHeight);
-    setCutPoints(computeAutoCutPoints(capture.pixelWidth, 0, capture.pixelHeight, maxEdge));
-    setDisabledIndexes(new Set());
-    onResetCopied();
-    setActiveSliceIndex(0);
     document.title = `DOMParcel · ${capture.title}`;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  }, [capture.title]);
 
   const resolvedMaxEdge = resolveMaxEdge(preset, customMaxEdge);
 
-  const slices = data
-    ? buildSliceSegments(
-        data.capture.pixelWidth,
-        cropTop,
-        cropBottom,
-        cutPoints,
-        resolvedMaxEdge,
-        disabledIndexes,
-      )
-    : [];
+  const slices = buildSliceSegments(
+    capture.pixelWidth,
+    cropTop,
+    cropBottom,
+    cutPoints,
+    resolvedMaxEdge,
+    disabledIndexes,
+  );
+
+  function persistPref(partial: Parameters<typeof savePreferences>[0]) {
+    void savePreferences(partial).catch(() => {
+      toast.error('保存本地偏好失败，请稍后重试');
+    });
+  }
+
+  function bumpRevision() {
+    setRevision((v) => v + 1);
+  }
 
   function changePreset(nextPreset: SlicePresetId) {
     setPreset(nextPreset);
-    void savePreferences({ defaultPreset: nextPreset });
-    if (!data) return;
+    persistPref({ defaultPreset: nextPreset });
     const nextMaxEdge = resolveMaxEdge(nextPreset, customMaxEdge);
-    setCutPoints(computeAutoCutPoints(data.capture.pixelWidth, cropTop, cropBottom, nextMaxEdge));
+    setCutPoints(computeAutoCutPoints(capture.pixelWidth, cropTop, cropBottom, nextMaxEdge));
     setDisabledIndexes(new Set());
-    onResetCopied();
+    bumpRevision();
   }
 
   function changeCustomMaxEdge(nextValue: number) {
     setCustomMaxEdge(nextValue);
-    void savePreferences({ customMaxEdge: nextValue });
-    if (!data || preset !== 'custom') return;
+    persistPref({ customMaxEdge: nextValue });
+    if (preset !== 'custom') return;
     const nextMaxEdge = resolveMaxEdge('custom', nextValue);
-    setCutPoints(computeAutoCutPoints(data.capture.pixelWidth, cropTop, cropBottom, nextMaxEdge));
+    setCutPoints(computeAutoCutPoints(capture.pixelWidth, cropTop, cropBottom, nextMaxEdge));
     setDisabledIndexes(new Set());
-    onResetCopied();
+    bumpRevision();
   }
 
   function changeCrop(nextTop: number, nextBottom: number) {
-    if (!data) return;
-    const clamped = clampCropBounds(data.capture.pixelHeight, nextTop, nextBottom);
+    const clamped = clampCropBounds(capture.pixelHeight, nextTop, nextBottom);
     setCropTop(clamped.cropTop);
     setCropBottom(clamped.cropBottom);
     setCutPoints((prev) => normalizeCutPoints(prev, clamped.cropTop, clamped.cropBottom));
-    onResetCopied();
+    bumpRevision();
   }
 
   function moveCut(cutIndex: number, nextY: number) {
     setCutPoints((prev) => moveCutPoint(prev, cutIndex, nextY, cropTop, cropBottom));
-    onResetCopied();
+    bumpRevision();
   }
 
   function insertCut(targetY: number) {
     setCutPoints((prev) => insertCutPoint(prev, targetY, cropTop, cropBottom));
     setDisabledIndexes(new Set());
-    onResetCopied();
+    bumpRevision();
     toast.success('已新增一条切割线');
   }
 
   function removeCut(cutIndex: number) {
     setCutPoints((prev) => prev.filter((_, idx) => idx !== cutIndex));
     setDisabledIndexes(new Set());
-    onResetCopied();
+    bumpRevision();
   }
 
   function resetCuts() {
-    if (!data) return;
-    setCutPoints(
-      computeAutoCutPoints(data.capture.pixelWidth, cropTop, cropBottom, resolvedMaxEdge),
-    );
+    setCutPoints(computeAutoCutPoints(capture.pixelWidth, cropTop, cropBottom, resolvedMaxEdge));
     setDisabledIndexes(new Set());
-    onResetCopied();
+    bumpRevision();
     toast.success('已重新均匀切片');
   }
 
   function resetCrop() {
-    if (!data) return;
     setCropTop(0);
-    setCropBottom(data.capture.pixelHeight);
-    setCutPoints(
-      computeAutoCutPoints(data.capture.pixelWidth, 0, data.capture.pixelHeight, resolvedMaxEdge),
-    );
+    setCropBottom(capture.pixelHeight);
+    setCutPoints(computeAutoCutPoints(capture.pixelWidth, 0, capture.pixelHeight, resolvedMaxEdge));
     setDisabledIndexes(new Set());
-    onResetCopied();
+    bumpRevision();
     toast.success('已还原首尾裁剪');
   }
 
@@ -147,17 +136,17 @@ export function useWorkbenchState(data: WorkbenchLoadedData | null, onResetCopie
 
   function changeImageFormat(format: ImageExportFormat) {
     setImageFormat(format);
-    void savePreferences({ imageFormat: format });
+    persistPref({ imageFormat: format });
   }
 
   function changePdfPageWidth(widthPt: number) {
     setPdfPageWidthPt(widthPt);
-    void savePreferences({ pdfPageWidthPt: widthPt });
+    persistPref({ pdfPageWidthPt: widthPt });
   }
 
   function changePdfMargin(marginPt: number) {
     setPdfMarginPt(marginPt);
-    void savePreferences({ pdfMarginPt: marginPt });
+    persistPref({ pdfMarginPt: marginPt });
   }
 
   return {
@@ -165,7 +154,7 @@ export function useWorkbenchState(data: WorkbenchLoadedData | null, onResetCopie
     customMaxEdge,
     resolvedMaxEdge,
     imageFormat,
-    jpegQuality,
+    jpegQuality: preferences.jpegQuality,
     pdfPageWidthPt,
     pdfMarginPt,
     cropTop,
@@ -173,6 +162,7 @@ export function useWorkbenchState(data: WorkbenchLoadedData | null, onResetCopie
     cutPoints,
     slices,
     activeSliceIndex,
+    revision,
     setActiveSliceIndex,
     changePreset,
     changeCustomMaxEdge,

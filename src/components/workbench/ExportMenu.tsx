@@ -31,7 +31,9 @@ interface ExportMenuProps {
   onDownloadFullOriginal: () => void;
 }
 
+const HOVER_OPEN_DELAY_MS = 100;
 const HOVER_CLOSE_DELAY_MS = 160;
+const HOVER_CLICK_GUARD_MS = 350;
 
 export function ExportMenu({
   enabledSliceCount,
@@ -43,7 +45,9 @@ export function ExportMenu({
   onDownloadFullOriginal,
 }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
+  const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const openedByHoverAtRef = useRef<number>(0);
 
   const isBusy = exportTask !== 'idle';
   const pdfShortcut = formatShortcut('E');
@@ -59,7 +63,11 @@ export function ExportMenu({
           ? '打包 ZIP...'
           : '导出';
 
-  function clearCloseTimer() {
+  function clearTimers() {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
@@ -68,22 +76,42 @@ export function ExportMenu({
 
   function handleMouseEnter() {
     if (isBusy) return;
-    clearCloseTimer();
-    setOpen(true);
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (open) return;
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
+      openedByHoverAtRef.current = Date.now();
+      setOpen(true);
+    }, HOVER_OPEN_DELAY_MS);
   }
 
   function handleMouseLeave() {
-    clearCloseTimer();
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
     closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
       setOpen(false);
     }, HOVER_CLOSE_DELAY_MS);
   }
 
-  useEffect(() => () => clearCloseTimer(), []);
+  function handleOpenChange(nextOpen: boolean) {
+    // 刚因悬停展开时紧接着点击按钮，不让点击把菜单反手关掉
+    if (!nextOpen && Date.now() - openedByHoverAtRef.current < HOVER_CLICK_GUARD_MS) {
+      return;
+    }
+    setOpen(nextOpen);
+  }
+
+  useEffect(() => () => clearTimers(), []);
 
   return (
     <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
-      <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+      <DropdownMenu open={open} onOpenChange={handleOpenChange} modal={false}>
         <DropdownMenuTrigger asChild>
           <Button size="sm" disabled={isBusy}>
             {isBusy ? (

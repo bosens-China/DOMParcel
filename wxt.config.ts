@@ -18,7 +18,7 @@ export default defineConfig({
   manifest: {
     name: 'DOMParcel',
     description: '基于已渲染 HTML 直接生成完整长截图，按 AI 清晰度自动切片并导出单文件高清多页 PDF',
-    permissions: ['activeTab', 'scripting', 'tabs', 'downloads', 'storage'],
+    permissions: ['activeTab', 'scripting', 'tabs', 'storage'],
     host_permissions: ['<all_urls>'],
     commands: {
       'capture-full-page': {

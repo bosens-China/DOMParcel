@@ -2,8 +2,6 @@ export type SlicePresetId = 'conservative' | 'chatgpt' | 'gemini' | 'original' |
 
 export type ImageExportFormat = 'png' | 'jpeg';
 
-export type PdfExportMode = 'multi-page' | 'single-page';
-
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type SettingsTabId = 'general' | 'about';
@@ -18,7 +16,6 @@ export interface CaptureRecord {
   scale: number;
   pixelWidth: number;
   pixelHeight: number;
-  /** Single full-page PNG rendered directly from the live HTML DOM */
   imageBlob: Blob;
   warnings?: string[];
 }
@@ -35,17 +32,11 @@ export interface CaptureSummary {
 
 export interface SliceSegment {
   index: number;
-  /** Start Y in original captured image pixels (inclusive) */
   yStart: number;
-  /** End Y in original captured image pixels (exclusive) */
   yEnd: number;
-  /** Height in original captured image pixels */
   sourceHeight: number;
-  /** Output width after maxEdge scaling */
   outputWidth: number;
-  /** Output height after maxEdge scaling */
   outputHeight: number;
-  /** Whether the slice is included in batch exports */
   enabled: boolean;
 }
 
@@ -55,7 +46,6 @@ export interface UserPreferences {
   customMaxEdge: number;
   imageFormat: ImageExportFormat;
   jpegQuality: number;
-  pdfMode: PdfExportMode;
   pdfPageWidthPt: number;
   pdfMarginPt: number;
 }

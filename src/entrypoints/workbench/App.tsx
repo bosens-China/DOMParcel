@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useEventListener } from 'ahooks';
 import {
   AlertCircle,
+  AlertTriangle,
   ExternalLink,
   Info,
   LayoutGrid,
@@ -11,9 +12,10 @@ import {
   Scissors,
   Settings,
   Sun,
+  X,
   ZoomIn,
 } from 'lucide-react';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -23,23 +25,27 @@ import { ExportMenu } from '@/components/workbench/ExportMenu';
 import { SliceConfigPanel } from '@/components/workbench/SliceConfigPanel';
 import { SlicePreviewGrid } from '@/components/workbench/SlicePreviewGrid';
 import { useTheme } from '@/hooks/useTheme';
-import { useWorkbenchCapture } from '@/hooks/useWorkbenchCapture';
+import { useWorkbenchCapture, type WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
 import { useWorkbenchExport } from '@/hooks/useWorkbenchExport';
 import { useWorkbenchState } from '@/hooks/useWorkbenchState';
+import { isSafeHttpUrl } from '@/lib/html-capture-utils';
 import { formatBytes, isEditableElement, matchesPrimaryShortcut } from '@/lib/platform';
-import type { SettingsTabId } from '@/lib/types';
+import type { RuntimeResponse, SettingsTabId } from '@/lib/types';
 
 type WorkbenchTab = 'canvas' | 'slices';
 
-export function App() {
-  const { resolvedTheme, toggleLightDark } = useTheme();
-  const { loading, error, data, reload } = useWorkbenchCapture();
+interface WorkbenchEditorProps {
+  data: WorkbenchLoadedData;
+  resolvedTheme: 'light' | 'dark';
+  onToggleTheme: () => void;
+}
+
+function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditorProps) {
   const [activeTab, setActiveTab] = useState<WorkbenchTab>('canvas');
   const [zoomPercent, setZoomPercent] = useState<number | 'fit'>('fit');
+  const [warningsDismissed, setWarningsDismissed] = useState(false);
 
-  const clearCopiedRef = useRef<() => void>(() => undefined);
-
-  const state = useWorkbenchState(data, () => clearCopiedRef.current());
+  const state = useWorkbenchState(data);
 
   const exporter = useWorkbenchExport({
     data,
@@ -51,12 +57,11 @@ export function App() {
     jpegQuality: state.jpegQuality,
     pdfPageWidthPt: state.pdfPageWidthPt,
     pdfMarginPt: state.pdfMarginPt,
+    revision: state.revision,
   });
 
-  clearCopiedRef.current = exporter.clearCopiedState;
-
   useEventListener('keydown', (event: KeyboardEvent) => {
-    if (!data || isEditableElement(event.target)) return;
+    if (event.repeat || isEditableElement(event.target)) return;
 
     if (matchesPrimaryShortcut(event, 'e')) {
       event.preventDefault();
@@ -84,37 +89,22 @@ export function App() {
   });
 
   function openSettings(tab: SettingsTabId) {
-    void browser.runtime.sendMessage({ type: 'OPEN_SETTINGS', tab });
-  }
-
-  if (loading) {
-    return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 text-muted-foreground">
-        <Loader2 className="h-7 w-7 animate-spin text-primary" />
-        <p className="text-sm font-medium">正在加载本地长截图...</p>
-      </div>
-    );
-  }
-
-  if (error || !data) {
-    return (
-      <div className="flex h-screen w-screen items-center justify-center p-6">
-        <Card className="max-w-md text-center">
-          <CardContent className="p-6">
-            <AlertCircle className="mx-auto mb-3 h-8 w-8 text-destructive" />
-            <h1 className="mb-1.5 text-base font-semibold">无法打开截图工作台</h1>
-            <p className="mb-4 text-sm text-muted-foreground">{error ?? '未找到可用截图。'}</p>
-            <Button size="sm" onClick={reload}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>重新加载</span>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
+    void browser.runtime
+      .sendMessage({ type: 'OPEN_SETTINGS', tab })
+      .then((res: RuntimeResponse | undefined) => {
+        if (res && !res.ok) {
+          toast.error(res.error);
+        }
+      })
+      .catch(() => {
+        toast.error('无法打开设置页，请重试');
+      });
   }
 
   const enabledSliceCount = state.slices.filter((slice) => slice.enabled).length;
+  const warnings = data.capture.warnings ?? [];
+  const showWarnings = !warningsDismissed && warnings.length > 0;
+  const safeOriginalUrl = isSafeHttpUrl(data.capture.url) ? data.capture.url : null;
 
   return (
     <Tabs
@@ -132,11 +122,11 @@ export function App() {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h1 className="truncate text-sm font-semibold">{data.capture.title}</h1>
-              {data.capture.url && (
+              {safeOriginalUrl && (
                 <ActionTooltip label="打开原网页">
                   <Button variant="ghost" size="icon-sm" asChild>
                     <a
-                      href={data.capture.url}
+                      href={safeOriginalUrl}
                       target="_blank"
                       rel="noreferrer"
                       aria-label="打开原网页"
@@ -184,12 +174,7 @@ export function App() {
           )}
 
           <ActionTooltip label={resolvedTheme === 'dark' ? '切换浅色模式' : '切换深色模式'}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="切换主题"
-              onClick={() => void toggleLightDark()}
-            >
+            <Button variant="ghost" size="icon" aria-label="切换主题" onClick={onToggleTheme}>
               {resolvedTheme === 'dark' ? (
                 <Sun className="h-4 w-4" />
               ) : (
@@ -231,6 +216,27 @@ export function App() {
           />
         </div>
       </header>
+
+      {showWarnings && (
+        <div className="flex items-start justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div className="space-y-0.5">
+              {warnings.map((text, idx) => (
+                <p key={idx}>{text}</p>
+              ))}
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="关闭提示"
+            onClick={() => setWarningsDismissed(true)}
+          >
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <main className="min-w-0 flex-1 overflow-auto bg-background">
@@ -284,5 +290,46 @@ export function App() {
         />
       </div>
     </Tabs>
+  );
+}
+
+export function App() {
+  const { resolvedTheme, toggleLightDark } = useTheme();
+  const { loading, error, data, reload } = useWorkbenchCapture();
+
+  if (loading) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 text-muted-foreground">
+        <Loader2 className="h-7 w-7 animate-spin text-primary" />
+        <p className="text-sm font-medium">正在加载本地长截图...</p>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center p-6">
+        <Card className="max-w-md text-center">
+          <CardContent className="p-6">
+            <AlertCircle className="mx-auto mb-3 h-8 w-8 text-destructive" />
+            <h1 className="mb-1.5 text-base font-semibold">无法打开截图工作台</h1>
+            <p className="mb-4 text-sm text-muted-foreground">{error ?? '未找到可用截图。'}</p>
+            <Button size="sm" onClick={reload}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>重新加载</span>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <WorkbenchEditor
+      key={data.capture.id}
+      data={data}
+      resolvedTheme={resolvedTheme}
+      onToggleTheme={() => void toggleLightDark()}
+    />
   );
 }

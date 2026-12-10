@@ -4,6 +4,7 @@ import {
   base64ToBytes,
   bytesToBase64,
   isCrossOriginHttpUrl,
+  isSafeHttpUrl,
   readPngDimensions,
   resolveCaptureScale,
 } from './html-capture-utils';
@@ -19,7 +20,10 @@ describe('html-capture-utils', () => {
     expect(() => assertCapturableUrl(undefined)).toThrow();
     expect(() => assertCapturableUrl('chrome://extensions')).toThrow();
     expect(() => assertCapturableUrl('chrome-extension://abcdef/workbench.html')).toThrow();
+    expect(() => assertCapturableUrl('file:///Users/demo/test.html')).toThrow();
     expect(() => assertCapturableUrl('https://chromewebstore.google.com/detail/foo')).toThrow();
+    expect(isSafeHttpUrl('https://example.com')).toBe(true);
+    expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false);
   });
 
   it('picks crisp integer scale and clamps ultra-wide viewports', () => {

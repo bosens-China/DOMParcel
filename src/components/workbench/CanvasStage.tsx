@@ -75,7 +75,7 @@ export function CanvasStage({
     onMoveCut(dragTarget.cutIndex, y);
   }
 
-  function handlePointerUp(event: React.PointerEvent<HTMLDivElement>) {
+  function handlePointerEnd(event: React.PointerEvent<HTMLDivElement>) {
     if (!dragTarget) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
@@ -95,14 +95,12 @@ export function CanvasStage({
       <div
         ref={stageRef}
         style={containerStyle}
-        className="relative select-none overflow-visible rounded-lg bg-white shadow-lg ring-1 ring-zinc-300 dark:ring-zinc-700"
+        className="relative select-none overflow-visible rounded-lg bg-white shadow-lg ring-1 ring-border"
       >
-        {/* Single full-page PNG rendered directly from live HTML */}
         <div className="overflow-hidden rounded-lg">
           <img src={imageUrl} alt={capture.title} draggable={false} className="block w-full" />
         </div>
 
-        {/* Top cropped-out shade */}
         {cropTop > 0 && (
           <div
             style={{ top: 0, height: toPercent(cropTop) }}
@@ -110,7 +108,6 @@ export function CanvasStage({
           />
         )}
 
-        {/* Bottom cropped-out shade */}
         {cropBottom < totalHeight && (
           <div
             style={{ top: toPercent(cropBottom), bottom: 0 }}
@@ -118,7 +115,6 @@ export function CanvasStage({
           />
         )}
 
-        {/* Per-slice badges, disabled masks, and midpoint quick-split trigger */}
         {slices.map((slice) => {
           const isSelected = activeSliceIndex === slice.index;
           const canSplit = slice.sourceHeight >= MIN_SLICE_HEIGHT_PX * 2;
@@ -127,15 +123,24 @@ export function CanvasStage({
           return (
             <div
               key={slice.index}
+              role="button"
+              tabIndex={0}
+              aria-label={`选择切片 #${slice.index + 1}`}
               style={{
                 top: toPercent(slice.yStart),
                 height: toPercent(slice.sourceHeight),
               }}
               onClick={() => onSelectSlice(slice.index)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelectSlice(slice.index);
+                }
+              }}
               className={cn(
-                'group absolute inset-x-0 transition-colors',
+                'group absolute inset-x-0 transition-colors focus-visible:outline-2 focus-visible:outline-ring',
                 !slice.enabled && 'bg-zinc-950/55',
-                isSelected && slice.enabled && 'ring-2 ring-inset ring-indigo-500/75',
+                isSelected && slice.enabled && 'ring-2 ring-inset ring-primary/75',
               )}
             >
               <div className="pointer-events-none sticky top-3 z-10 flex items-start justify-between p-2">
@@ -162,7 +167,7 @@ export function CanvasStage({
                     e.stopPropagation();
                     onInsertCut(midY);
                   }}
-                  className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 cursor-pointer items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-medium text-zinc-700 opacity-0 shadow-md ring-1 ring-zinc-300 transition group-hover:opacity-100 hover:bg-indigo-600 hover:text-white hover:ring-indigo-600 dark:bg-zinc-900/95 dark:text-zinc-200 dark:ring-zinc-700"
+                  className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 cursor-pointer items-center gap-1 rounded-full bg-card/95 px-2.5 py-1 text-[11px] font-medium text-foreground opacity-0 shadow-md ring-1 ring-border transition group-hover:opacity-100 focus-visible:opacity-100 hover:bg-primary hover:text-primary-foreground hover:ring-primary"
                 >
                   <Plus className="h-3 w-3" />
                   <span>切一刀</span>
@@ -172,12 +177,13 @@ export function CanvasStage({
           );
         })}
 
-        {/* Top crop draggable bar */}
         <div
           style={{ top: toPercent(cropTop) }}
           onPointerDown={(e) => handlePointerDown(e, { kind: 'crop-top' })}
           onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onLostPointerCapture={() => setDragTarget(null)}
           className="absolute inset-x-0 z-20 -translate-y-1/2 cursor-ns-resize py-2"
         >
           <div className="relative h-0.5 w-full bg-emerald-500 shadow-xs">
@@ -188,12 +194,13 @@ export function CanvasStage({
           </div>
         </div>
 
-        {/* Bottom crop draggable bar */}
         <div
           style={{ top: toPercent(cropBottom) }}
           onPointerDown={(e) => handlePointerDown(e, { kind: 'crop-bottom' })}
           onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onLostPointerCapture={() => setDragTarget(null)}
           className="absolute inset-x-0 z-20 -translate-y-1/2 cursor-ns-resize py-2"
         >
           <div className="relative h-0.5 w-full bg-emerald-500 shadow-xs">
@@ -204,39 +211,41 @@ export function CanvasStage({
           </div>
         </div>
 
-        {/* Draggable slice cut lines */}
         {cutPoints.map((cutY, cutIndex) => {
           const isDraggingThis = dragTarget?.kind === 'cut' && dragTarget.cutIndex === cutIndex;
 
           return (
             <div
-              key={`${cutIndex}-${cutPoints.length}`}
+              key={cutIndex}
               style={{ top: toPercent(cutY) }}
               onPointerDown={(e) => handlePointerDown(e, { kind: 'cut', cutIndex })}
               onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
+              onLostPointerCapture={() => setDragTarget(null)}
               className="absolute inset-x-0 z-30 -translate-y-1/2 cursor-ns-resize py-2.5"
             >
               <div
                 className={cn(
                   'relative h-0.5 w-full border-t-2 border-dashed transition-colors',
-                  isDraggingThis ? 'border-indigo-400' : 'border-indigo-500',
+                  isDraggingThis ? 'border-indigo-400' : 'border-primary',
                 )}
               >
-                <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-medium text-white shadow-md">
+                <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-medium text-primary-foreground shadow-md">
                   <Scissors className="h-3 w-3" />
                   <span>
                     切线 {cutIndex + 1} · {cutY}px
                   </span>
                   <button
                     type="button"
+                    aria-label={`移除第 ${cutIndex + 1} 条切割线`}
                     title="移除这条切割线（合并上下切片）"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       onRemoveCut(cutIndex);
                     }}
-                    className="ml-0.5 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-indigo-400/60"
+                    className="ml-0.5 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-white/25"
                   >
                     <X className="h-3 w-3" />
                   </button>
