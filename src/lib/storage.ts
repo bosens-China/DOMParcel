@@ -4,7 +4,7 @@ import type { CaptureRecord, CaptureSummary, UserPreferences } from './types';
 const DB_NAME = 'domparcel-db';
 const DB_VERSION = 2;
 const STORE_CAPTURES = 'captures';
-const PREFERENCES_KEY = 'domparcel:preferences:v1';
+export const PREFERENCES_STORAGE_KEY = 'domparcel:preferences:v1';
 
 export const CAPTURE_RETENTION_DAYS = 7;
 export const CAPTURE_RETENTION_MS = CAPTURE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -18,6 +18,7 @@ interface DomParcelDbSchema extends DBSchema {
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
+  theme: 'system',
   defaultPreset: 'conservative',
   customMaxEdge: 1568,
   imageFormat: 'png',
@@ -89,6 +90,11 @@ export async function deleteCapture(id: string): Promise<void> {
   await db.delete(STORE_CAPTURES, id);
 }
 
+export async function clearAllCaptures(): Promise<void> {
+  const db = await getDb();
+  await db.clear(STORE_CAPTURES);
+}
+
 export async function listCaptureSummaries(): Promise<CaptureSummary[]> {
   await pruneExpiredCaptures();
   const db = await getDb();
@@ -109,8 +115,8 @@ export async function listCaptureSummaries(): Promise<CaptureSummary[]> {
 
 export async function loadPreferences(): Promise<UserPreferences> {
   try {
-    const result = await browser.storage.local.get(PREFERENCES_KEY);
-    const saved = result[PREFERENCES_KEY] as Partial<UserPreferences> | undefined;
+    const result = await browser.storage.local.get(PREFERENCES_STORAGE_KEY);
+    const saved = result[PREFERENCES_STORAGE_KEY] as Partial<UserPreferences> | undefined;
     if (!saved || typeof saved !== 'object') {
       return { ...DEFAULT_PREFERENCES };
     }
@@ -123,6 +129,6 @@ export async function loadPreferences(): Promise<UserPreferences> {
 export async function savePreferences(partial: Partial<UserPreferences>): Promise<UserPreferences> {
   const current = await loadPreferences();
   const next = { ...current, ...partial };
-  await browser.storage.local.set({ [PREFERENCES_KEY]: next });
+  await browser.storage.local.set({ [PREFERENCES_STORAGE_KEY]: next });
   return next;
 }

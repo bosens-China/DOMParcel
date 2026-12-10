@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react';
+import { useInterval } from 'ahooks';
 import {
+  AlertCircle,
   Camera,
   Clock,
   ExternalLink,
   Info,
   Loader2,
+  Moon,
   Scissors,
+  Settings,
   Sparkles,
-  AlertCircle,
+  Sun,
 } from 'lucide-react';
-import { AboutDialog } from '@/components/AboutDialog';
-import { cn } from '@/lib/cn';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { useTheme } from '@/hooks/useTheme';
 import { formatRelativeTime, formatShortcut } from '@/lib/platform';
 import { SLICE_PRESETS } from '@/lib/slicing';
 import {
@@ -24,6 +31,7 @@ import type {
   CaptureProgress,
   CaptureSummary,
   RuntimeResponse,
+  SettingsTabId,
   SlicePresetId,
   UserPreferences,
 } from '@/lib/types';
@@ -31,13 +39,13 @@ import type {
 const QUICK_PRESETS: readonly SlicePresetId[] = ['conservative', 'chatgpt', 'original'];
 
 export function App() {
+  const { resolvedTheme, toggleLightDark } = useTheme();
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [recent, setRecent] = useState<CaptureSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [capturing, setCapturing] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [aboutOpen, setAboutOpen] = useState(false);
 
   const captureShortcut = formatShortcut('S', { alt: true, shift: true });
 
@@ -49,9 +57,7 @@ export function App() {
         setPrefs(loadedPrefs);
         setRecent(summaries.slice(0, 3));
       })
-      .catch(() => {
-        // Keep defaults on storage read failure.
-      })
+      .catch(() => undefined)
       .finally(() => {
         if (mounted) setLoadingList(false);
       });
@@ -61,9 +67,8 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!capturing) return;
-    const timer = window.setInterval(() => {
+  useInterval(
+    () => {
       void browser.runtime
         .sendMessage({ type: 'GET_CAPTURE_STATUS' })
         .then((res: RuntimeResponse | undefined) => {
@@ -73,10 +78,9 @@ export function App() {
           }
         })
         .catch(() => undefined);
-    }, 250);
-
-    return () => window.clearInterval(timer);
-  }, [capturing]);
+    },
+    capturing ? 250 : undefined,
+  );
 
   async function handleSelectPreset(preset: SlicePresetId) {
     setPrefs((prev) => ({ ...prev, defaultPreset: preset }));
@@ -87,7 +91,7 @@ export function App() {
     if (capturing) return;
     setErrorMessage(null);
     setCapturing(true);
-    setProgressText('正在基于已渲染 HTML 生成长截图...');
+    setProgressText('渲染中...');
 
     try {
       const response = (await browser.runtime.sendMessage({
@@ -116,125 +120,155 @@ export function App() {
         captureId,
       })) as RuntimeResponse | undefined;
       if (!response?.ok) {
-        setErrorMessage(response?.error ?? '无法打开该截图工作台。');
+        setErrorMessage(response?.error ?? '无法打开工作台。');
         return;
       }
       window.close();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '无法打开该截图工作台。');
+      setErrorMessage(error instanceof Error ? error.message : '无法打开工作台。');
     }
   }
 
+  async function handleOpenSettings(tab: SettingsTabId) {
+    await browser.runtime.sendMessage({ type: 'OPEN_SETTINGS', tab });
+    window.close();
+  }
+
   return (
-    <div className="w-[340px] p-4 text-sm select-none">
-      <header className="mb-3.5 flex items-center justify-between">
+    <div className="w-[332px] p-3.5 text-sm select-none">
+      <header className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
-            <Scissors className="h-4 w-4" />
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Scissors className="h-3.5 w-3.5" />
           </div>
-          <div>
-            <h1 className="text-base font-semibold leading-tight">DOMParcel</h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              网页长截图 · AI 高清切片 & PDF
-            </p>
-          </div>
+          <span className="text-sm font-bold tracking-tight">DOMParcel</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            {captureShortcut}
-          </span>
-          <button
-            type="button"
-            title="关于 DOMParcel"
-            aria-label="关于 DOMParcel"
-            onClick={() => setAboutOpen(true)}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-500 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-indigo-500 dark:hover:text-indigo-300"
-          >
-            <Info className="h-3.5 w-3.5" />
-          </button>
+
+        <div className="flex items-center gap-1">
+          <ActionTooltip label={resolvedTheme === 'dark' ? '切换浅色模式' : '切换深色模式'}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="切换主题"
+              onClick={() => void toggleLightDark()}
+            >
+              {resolvedTheme === 'dark' ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </ActionTooltip>
+
+          <ActionTooltip label="偏好设置">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="打开偏好设置"
+              onClick={() => void handleOpenSettings('general')}
+            >
+              <Settings className="h-3.5 w-3.5" />
+            </Button>
+          </ActionTooltip>
+
+          <ActionTooltip label="关于 DOMParcel">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="打开关于页面"
+              onClick={() => void handleOpenSettings('about')}
+            >
+              <Info className="h-3.5 w-3.5" />
+            </Button>
+          </ActionTooltip>
         </div>
       </header>
 
-      <div className="mb-3 rounded-xl border border-zinc-200/80 bg-white p-3 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/80">
-        <p className="mb-2.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-          先手动把网页滑到你想看的位置，确保图片加载完，再点下方按钮直接从 HTML 生成整张长截图。
-        </p>
+      <Card className="mb-3">
+        <CardContent className="p-3">
+          <p className="mb-2.5 text-xs text-muted-foreground">
+            手动滑完网页加载图片后，一键从 HTML 生成长图。
+          </p>
 
-        <button
-          type="button"
-          disabled={capturing}
-          onClick={() => void handleCapture()}
-          className={cn(
-            'flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-white transition',
-            'bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-65',
-          )}
-        >
-          {capturing ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{progressText || '正在渲染完整长图...'}</span>
-            </>
-          ) : (
-            <>
-              <Camera className="h-4 w-4" />
-              <span>基于 HTML 生成长截图</span>
-            </>
-          )}
-        </button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              disabled={capturing}
+              onClick={() => void handleCapture()}
+              className="flex-1"
+            >
+              {capturing ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>渲染中...</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>生成长图</span>
+                </>
+              )}
+            </Button>
 
-        {errorMessage && (
-          <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{errorMessage}</span>
+            <ActionTooltip label={`快捷键 ${captureShortcut}`}>
+              <Badge variant="outline" className="h-8 px-2 font-mono">
+                {captureShortcut}
+              </Badge>
+            </ActionTooltip>
           </div>
-        )}
-      </div>
 
-      <section className="mb-3.5">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-          <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-          <span>默认 AI 切片上限</span>
+          {capturing && progressText && (
+            <p className="mt-2 truncate text-[11px] text-muted-foreground">{progressText}</p>
+          )}
+
+          {errorMessage && (
+            <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <section className="mb-3">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Sparkles className="h-3.5 w-3.5 text-primary" />
+          <span>默认 AI 清晰度</span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
           {QUICK_PRESETS.map((presetId) => {
             const config = SLICE_PRESETS.find((item) => item.id === presetId)!;
             const active = prefs.defaultPreset === presetId;
             return (
-              <button
+              <Button
                 key={presetId}
-                type="button"
+                variant={active ? 'default' : 'outline'}
+                size="xs"
                 onClick={() => void handleSelectPreset(presetId)}
-                className={cn(
-                  'h-8 cursor-pointer rounded-lg border px-2 text-center text-xs font-medium transition',
-                  active
-                    ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                    : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700',
-                )}
               >
                 {config.shortLabel}
-              </button>
+              </Button>
             );
           })}
         </div>
       </section>
 
       <section>
-        <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400">
-          <div className="flex items-center gap-1.5">
+        <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
+          <div className="flex items-center gap-1.5 font-medium">
             <Clock className="h-3.5 w-3.5" />
             <span>最近截图</span>
           </div>
-          <span className="text-[11px] font-normal text-zinc-400">
-            自动保留 {CAPTURE_RETENTION_DAYS} 天
-          </span>
+          <span className="text-[11px]">保留 {CAPTURE_RETENTION_DAYS} 天</span>
         </div>
+
         {loadingList ? (
-          <div className="rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-400 dark:border-zinc-800">
-            读取记录中...
+          <div className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
+            读取中...
           </div>
         ) : recent.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-400 dark:border-zinc-800">
-            还没有本地截图，点上方按钮立即拍一张
+          <div className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
+            暂无缓存截图
           </div>
         ) : (
           <ul className="space-y-1.5">
@@ -243,26 +277,21 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => void handleOpenRecent(item.id)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-2 text-left transition hover:border-indigo-400 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-indigo-500"
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-left transition-colors hover:border-primary"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-100">
-                      {item.title}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-400">
-                      {item.pixelWidth} × {item.pixelHeight} px ·{' '}
-                      {formatRelativeTime(item.capturedAt)}
+                    <div className="truncate text-xs font-medium text-foreground">{item.title}</div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      {item.pixelWidth}×{item.pixelHeight} · {formatRelativeTime(item.capturedAt)}
                     </div>
                   </div>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 </button>
               </li>
             ))}
           </ul>
         )}
       </section>
-
-      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} compact />
     </div>
   );
 }

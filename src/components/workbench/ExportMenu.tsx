@@ -1,4 +1,4 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   ChevronDown,
@@ -8,6 +8,15 @@ import {
   Image as ImageIcon,
   Loader2,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import type { ExportTaskKind } from '@/hooks/useWorkbenchExport';
 import { formatShortcut } from '@/lib/platform';
 import type { ImageExportFormat } from '@/lib/types';
@@ -22,6 +31,8 @@ interface ExportMenuProps {
   onDownloadFullOriginal: () => void;
 }
 
+const HOVER_CLOSE_DELAY_MS = 160;
+
 export function ExportMenu({
   enabledSliceCount,
   imageFormat,
@@ -31,6 +42,9 @@ export function ExportMenu({
   onExportSlicesZip,
   onDownloadFullOriginal,
 }: ExportMenuProps) {
+  const [open, setOpen] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+
   const isBusy = exportTask !== 'idle';
   const pdfShortcut = formatShortcut('E');
   const zipShortcut = formatShortcut('S');
@@ -38,116 +52,134 @@ export function ExportMenu({
 
   const busyLabel =
     exportTask === 'pdf-multi'
-      ? '生成多页 PDF...'
+      ? '生成 PDF...'
       : exportTask === 'pdf-single'
-        ? '生成单页 PDF...'
+        ? '生成单页...'
         : exportTask === 'zip'
           ? '打包 ZIP...'
           : '导出';
 
+  function clearCloseTimer() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }
+
+  function handleMouseEnter() {
+    if (isBusy) return;
+    clearCloseTimer();
+    setOpen(true);
+  }
+
+  function handleMouseLeave() {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setOpen(false);
+    }, HOVER_CLOSE_DELAY_MS);
+  }
+
+  useEffect(() => () => clearCloseTimer(), []);
+
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <button
-          type="button"
-          disabled={isBusy}
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 text-sm font-semibold whitespace-nowrap text-white shadow-xs transition hover:bg-indigo-500 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-65"
-        >
-          {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-          <span>{busyLabel}</span>
-          {!isBusy && <ChevronDown className="h-4 w-4 opacity-80" />}
-        </button>
-      </DropdownMenu.Trigger>
+    <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
+      <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" disabled={isBusy}>
+            {isBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span>{busyLabel}</span>
+            {!isBusy && <ChevronDown className="h-3.5 w-3.5 opacity-80" />}
+          </Button>
+        </DropdownMenuTrigger>
 
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
+        <DropdownMenuContent
           align="end"
-          sideOffset={8}
-          className="z-50 w-72 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+          className="w-72"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
         >
-          <DropdownMenu.Label className="px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-zinc-400">
-            PDF 导出（始终 1 个文件）
-          </DropdownMenu.Label>
+          <DropdownMenuLabel>PDF 导出（1 个文件）</DropdownMenuLabel>
 
-          <DropdownMenu.Item
+          <DropdownMenuItem
             disabled={enabledSliceCount === 0}
-            onSelect={onExportMultiPagePdf}
-            className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 outline-none transition data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[highlighted]:bg-indigo-50 dark:data-[highlighted]:bg-indigo-950/50"
+            onSelect={() => {
+              setOpen(false);
+              onExportMultiPagePdf();
+            }}
           >
-            <FileDown className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <FileDown className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  高清多页 PDF（推荐）
-                </span>
-                <kbd className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                <span className="font-semibold">高清多页 PDF（推荐）</span>
+                <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                   {pdfShortcut}
                 </kbd>
               </div>
-              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
                 复用当前 {enabledSliceCount} 个切片，每页 1 张高清图
               </p>
             </div>
-          </DropdownMenu.Item>
+          </DropdownMenuItem>
 
-          <DropdownMenu.Item
-            onSelect={onExportSinglePagePdf}
-            className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 outline-none transition data-[highlighted]:bg-zinc-100 dark:data-[highlighted]:bg-zinc-800"
+          <DropdownMenuItem
+            onSelect={() => {
+              setOpen(false);
+              onExportSinglePagePdf();
+            }}
           >
-            <FileText className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                自定义单页长 PDF
-              </div>
-              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <div className="font-semibold">自定义单页长 PDF</div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
                 将裁剪后的整张长图无缝排进 1 页
               </p>
             </div>
-          </DropdownMenu.Item>
+          </DropdownMenuItem>
 
-          <DropdownMenu.Separator className="my-1.5 h-px bg-zinc-200 dark:bg-zinc-800" />
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>图片导出</DropdownMenuLabel>
 
-          <DropdownMenu.Label className="px-2.5 py-1 text-[11px] font-semibold tracking-wide text-zinc-400">
-            图片导出
-          </DropdownMenu.Label>
-
-          <DropdownMenu.Item
+          <DropdownMenuItem
             disabled={enabledSliceCount === 0}
-            onSelect={onExportSlicesZip}
-            className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 outline-none transition data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[highlighted]:bg-zinc-100 dark:data-[highlighted]:bg-zinc-800"
+            onSelect={() => {
+              setOpen(false);
+              onExportSlicesZip();
+            }}
           >
             <Archive className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  全部切片打包（ZIP）
-                </span>
-                <kbd className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                <span className="font-semibold">全部切片打包（ZIP）</span>
+                <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                   {zipShortcut}
                 </kbd>
               </div>
-              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                将 {enabledSliceCount} 张 {formatLabel} 切片打包为 1 个压缩包
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {enabledSliceCount} 张 {formatLabel} 打包为 1 个压缩包
               </p>
             </div>
-          </DropdownMenu.Item>
+          </DropdownMenuItem>
 
-          <DropdownMenu.Item
-            onSelect={onDownloadFullOriginal}
-            className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 outline-none transition data-[highlighted]:bg-zinc-100 dark:data-[highlighted]:bg-zinc-800"
+          <DropdownMenuItem
+            onSelect={() => {
+              setOpen(false);
+              onDownloadFullOriginal();
+            }}
           >
-            <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                下载完整原长图（PNG）
-              </div>
-              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <div className="font-semibold">完整原长图（PNG）</div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
                 直接保存原始整页长图，不做切片与压缩
               </p>
             </div>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

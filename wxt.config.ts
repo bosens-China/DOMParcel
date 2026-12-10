@@ -1,4 +1,6 @@
+import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
+import { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig } from 'wxt';
 
 export default defineConfig({
@@ -6,7 +8,12 @@ export default defineConfig({
   outDir: 'dist',
   modules: ['@wxt-dev/module-react'],
   vite: () => ({
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+      babel({
+        presets: [reactCompilerPreset()],
+      }),
+    ],
   }),
   manifest: {
     name: 'DOMParcel',

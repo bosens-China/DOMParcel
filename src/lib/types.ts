@@ -4,6 +4,10 @@ export type ImageExportFormat = 'png' | 'jpeg';
 
 export type PdfExportMode = 'multi-page' | 'single-page';
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export type SettingsTabId = 'general' | 'about';
+
 export interface CaptureRecord {
   id: string;
   url: string;
@@ -46,6 +50,7 @@ export interface SliceSegment {
 }
 
 export interface UserPreferences {
+  theme: ThemeMode;
   defaultPreset: SlicePresetId;
   customMaxEdge: number;
   imageFormat: ImageExportFormat;
@@ -64,6 +69,7 @@ export type RuntimeRequest =
   | { type: 'CAPTURE_ACTIVE_TAB' }
   | { type: 'GET_CAPTURE_STATUS' }
   | { type: 'OPEN_WORKBENCH'; captureId: string }
+  | { type: 'OPEN_SETTINGS'; tab?: SettingsTabId }
   | { type: 'PROXY_FETCH_ASSET'; url: string }
   | { type: 'REPORT_CAPTURE_PROGRESS'; message: string };
 

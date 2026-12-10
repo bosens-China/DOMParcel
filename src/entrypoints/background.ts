@@ -5,6 +5,7 @@ import type {
   ProxyFetchResponse,
   RuntimeRequest,
   RuntimeResponse,
+  SettingsTabId,
 } from '@/lib/types';
 
 interface UploadStartMessage {
@@ -41,6 +42,23 @@ let isCapturing = false;
 async function openWorkbenchTab(captureId: string): Promise<void> {
   const url = browser.runtime.getURL(`/workbench.html?id=${encodeURIComponent(captureId)}`);
   await browser.tabs.create({ url });
+}
+
+async function openSettingsTab(tab: SettingsTabId = 'general'): Promise<void> {
+  const targetUrl = browser.runtime.getURL(`/settings.html?tab=${encodeURIComponent(tab)}`);
+  const basePrefix = browser.runtime.getURL('/settings.html');
+  const existingTabs = await browser.tabs.query({});
+  const matched = existingTabs.find((item) => item.url?.startsWith(basePrefix));
+
+  if (matched?.id !== undefined) {
+    await browser.tabs.update(matched.id, { url: targetUrl, active: true });
+    if (matched.windowId !== undefined) {
+      await browser.windows.update(matched.windowId, { focused: true });
+    }
+    return;
+  }
+
+  await browser.tabs.create({ url: targetUrl });
 }
 
 async function handleProxyFetch(url: string): Promise<ProxyFetchResponse> {
@@ -225,6 +243,18 @@ export default defineBackground(() => {
 
       if (req.type === 'PROXY_FETCH_ASSET') {
         void handleProxyFetch(req.url).then((res) => sendResponse(res));
+        return true;
+      }
+
+      if (req.type === 'OPEN_SETTINGS') {
+        void openSettingsTab(req.tab)
+          .then(() => sendResponse({ ok: true }))
+          .catch((error) =>
+            sendResponse({
+              ok: false,
+              error: error instanceof Error ? error.message : '无法打开设置页。',
+            }),
+          );
         return true;
       }
 
