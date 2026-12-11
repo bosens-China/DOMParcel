@@ -49,9 +49,21 @@ jobs:
       - name: Build Chrome extension zip
         run: pnpm zip
 
-      - name: Upload Chrome zip to GitHub Release
+      - name: Package store assets zip
+        run: |
+          if [ -d store-assets ] && [ -n "$(ls -A store-assets)" ]; then
+            TAG="${{ needs.release-please.outputs.tag_name }}"
+            (cd store-assets && zip -r "../dist/domparcel-${TAG}-store-assets.zip" .)
+          fi
+
+      - name: Upload release assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ZIP_FILE=$(ls dist/*-chrome.zip | head -n 1)
-          gh release upload "${{ needs.release-please.outputs.tag_name }}" "$ZIP_FILE" --clobber
+          shopt -s nullglob
+          ASSETS=(dist/*-chrome.zip dist/*-store-assets.zip)
+          if [ ${#ASSETS[@]} -eq 0 ]; then
+            echo "No release assets found in dist/" >&2
+            exit 1
+          fi
+          gh release upload "${{ needs.release-please.outputs.tag_name }}" "${ASSETS[@]}" --clobber

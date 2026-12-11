@@ -37,5 +37,13 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: Build extension
-        run: pnpm build
+      - name: Build and package extension
+        run: pnpm zip
+
+      - name: Upload Chrome extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: domparcel-chrome-extension
+          path: dist/*-chrome.zip
+          if-no-files-found: error
+          retention-days: 14
