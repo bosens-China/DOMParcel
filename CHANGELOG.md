@@ -1,0 +1,15 @@
+# Changelog
+
+## [0.1.1](https://github.com/bosens-China/DOMParcel/compare/v0.1.0...v0.1.1) (2026-12-11)
+
+
+### Features
+
+* add right-click context menus and multi-slice paste to chat inputs ([d00c869](https://github.com/bosens-China/DOMParcel/commit/d00c869075b5ca85207fd1bfb31af02d4d2cd194))
+* adopt shadcn/ui, React Compiler, theme settings page, hover export menu, and multi-tab slice preview ([0c676ad](https://github.com/bosens-China/DOMParcel/commit/0c676ad9648ebe879e8330c0416425f0075f6f59))
+* initialize DOMParcel Chrome extension v0.1.0 ([9ef3c37](https://github.com/bosens-China/DOMParcel/commit/9ef3c37ebdcef416c95f9fc538a35829158c8827))
+
+
+### Bug Fixes
+
+* enable React Compiler ESLint v7 and resolve audit findings ([00e5c5a](https://github.com/bosens-China/DOMParcel/commit/00e5c5a3856d81b2508420026bc34a452651e806))
