@@ -1,6 +1,11 @@
 import { assertCapturableUrl, bytesToBase64 } from '@/lib/html-capture-utils';
+import { isValidImageExportFormat } from '@/lib/image-format';
 import type { InjectFilesResult } from '@/lib/paste-injector';
-import { buildPasteSlicesForCapture, type PasteFilePayload } from '@/lib/paste-payload';
+import {
+  buildPasteSlicesForCapture,
+  resolvePastePlan,
+  type PasteFilePayload,
+} from '@/lib/paste-payload';
 import {
   getCapture,
   getLatestCapture,
@@ -8,6 +13,7 @@ import {
   loadPreferences,
   loadSlicePlan,
 } from '@/lib/storage';
+import type { ImageExportFormat } from '@/lib/types';
 
 export const CONTEXT_MENU_CAPTURE_ID = 'domparcel-capture-full-page';
 export const CONTEXT_MENU_PASTE_LATEST_ID = 'domparcel-paste-latest-slices';
@@ -225,6 +231,27 @@ function formatPasteError(error: unknown): string {
   return raw || '粘贴长图切片到输入框失败，请重试。';
 }
 
+async function probeTabPasteFormat(
+  tabId: number,
+  preferredFormat: ImageExportFormat,
+  sliceCount: number,
+): Promise<ImageExportFormat> {
+  if (preferredFormat !== 'webp') return preferredFormat;
+  try {
+    const res = (await browser.tabs.sendMessage(tabId, {
+      type: 'DOMPARCEL_PROBE_PASTE_FORMAT',
+      preferredFormat,
+      sliceCount,
+    })) as { ok?: boolean; format?: unknown } | undefined;
+    if (res?.ok && isValidImageExportFormat(res.format)) {
+      return res.format;
+    }
+  } catch {
+    // 探测异常时保持默认格式
+  }
+  return preferredFormat;
+}
+
 export async function pasteCaptureSlicesToTab(
   tabId: number | undefined,
   tabUrl: string | undefined,
@@ -265,7 +292,19 @@ export async function pasteCaptureSlicesToTab(
       loadSlicePlan(record.id),
     ]);
 
-    const bundle = await buildPasteSlicesForCapture(record, preferences, savedPlan);
+    const resolvedPlan = resolvePastePlan(record, preferences, savedPlan);
+    const effectiveFormat = await probeTabPasteFormat(
+      tabId,
+      resolvedPlan.imageFormat,
+      resolvedPlan.enabledSlices.length,
+    );
+
+    const bundle = await buildPasteSlicesForCapture(
+      record,
+      preferences,
+      savedPlan,
+      effectiveFormat,
+    );
     await ensurePasteTargetReady(tabId);
     const result = await streamFilesToTab(tabId, bundle.files);
 

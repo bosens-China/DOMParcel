@@ -6,12 +6,8 @@ import {
   pasteCaptureSlicesToTab,
   refreshContextMenus,
 } from '@/lib/background-paste';
-import {
-  assertCapturableUrl,
-  base64ToBytes,
-  bytesToBase64,
-  isSafeHttpUrl,
-} from '@/lib/html-capture-utils';
+import { handleCaptureUploadPort } from '@/lib/capture-upload';
+import { assertCapturableUrl, bytesToBase64, isSafeHttpUrl } from '@/lib/html-capture-utils';
 import { pruneExpiredCaptures, saveCapture } from '@/lib/storage';
 import type {
   CaptureProgress,
@@ -20,17 +16,6 @@ import type {
   RuntimeResponse,
   SettingsTabId,
 } from '@/lib/types';
-
-interface UploadMeta {
-  url: string;
-  title: string;
-  cssWidth: number;
-  cssHeight: number;
-  scale: number;
-  pixelWidth: number;
-  pixelHeight: number;
-  warnings: string[];
-}
 
 const PROXY_TIMEOUT_MS = 15_000;
 const MAX_PROXY_ASSET_BYTES = 20 * 1024 * 1024;
@@ -157,21 +142,6 @@ async function runCaptureForActiveTab(explicitTab?: {
   }
 }
 
-function isValidUploadMeta(value: unknown): value is UploadMeta {
-  if (!value || typeof value !== 'object') return false;
-  const v = value as Record<string, unknown>;
-  return (
-    typeof v.url === 'string' &&
-    typeof v.title === 'string' &&
-    typeof v.cssWidth === 'number' &&
-    typeof v.cssHeight === 'number' &&
-    typeof v.scale === 'number' &&
-    typeof v.pixelWidth === 'number' &&
-    typeof v.pixelHeight === 'number' &&
-    Array.isArray(v.warnings)
-  );
-}
-
 export default defineBackground(() => {
   const syncMenusAfterPrune = () => {
     void pruneExpiredCaptures()
@@ -218,99 +188,14 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onConnect.addListener((port) => {
-    if (port.name !== 'domparcel-capture-upload') return;
-
-    let meta: UploadMeta | null = null;
-    let disconnected = false;
-    let aborted = false;
-    const packets: Uint8Array<ArrayBuffer>[] = [];
-
-    const safePost = (payload: Record<string, unknown>) => {
-      if (disconnected) return;
-      try {
-        port.postMessage(payload);
-      } catch {
-        // 标签页提前关闭时静默忽略
-      }
-    };
-
-    const failUpload = (error: string) => {
-      aborted = true;
-      meta = null;
-      packets.length = 0;
-      safePost({ ok: false, error });
-    };
-
-    port.onDisconnect.addListener(() => {
-      disconnected = true;
-      aborted = true;
-      packets.length = 0;
-    });
-
-    port.onMessage.addListener((raw: unknown) => {
-      if (aborted) return;
-      if (!raw || typeof raw !== 'object' || !('kind' in raw)) return;
-      const msg = raw as Record<string, unknown>;
-
-      if (msg.kind === 'start') {
-        if (!isValidUploadMeta(msg.meta)) {
-          failUpload('截图元数据格式无效。');
-          return;
-        }
-        meta = msg.meta;
-        packets.length = 0;
-        return;
-      }
-
-      if (msg.kind === 'packet') {
-        if (typeof msg.base64 !== 'string') {
-          failUpload('截图数据包格式无效。');
-          return;
-        }
-        try {
-          packets.push(base64ToBytes(msg.base64));
-        } catch {
-          failUpload('截图数据包解码失败。');
-        }
-        return;
-      }
-
-      if (msg.kind === 'end') {
-        if (!meta) {
-          failUpload('缺少截图元数据。');
-          return;
-        }
-        aborted = true;
-        const captureId = crypto.randomUUID();
-        const imageBlob = new Blob(packets, { type: 'image/png' });
-        packets.length = 0;
-
+    handleCaptureUploadPort(port, {
+      onSaving: () => {
         activeProgress = { status: 'saving', message: '正在保存到本地工作台...' };
-
-        void saveCapture({
-          id: captureId,
-          url: meta.url,
-          title: meta.title,
-          capturedAt: Date.now(),
-          cssWidth: meta.cssWidth,
-          cssHeight: meta.cssHeight,
-          scale: meta.scale,
-          pixelWidth: meta.pixelWidth,
-          pixelHeight: meta.pixelHeight,
-          imageBlob,
-          warnings: meta.warnings,
-        })
-          .then(async () => {
-            await Promise.allSettled([refreshContextMenus(), openWorkbenchTab(captureId)]);
-            safePost({ ok: true, captureId });
-          })
-          .catch((error) => {
-            safePost({
-              ok: false,
-              error: error instanceof Error ? error.message : '保存长截图失败。',
-            });
-          });
-      }
+      },
+      onSaveCapture: async (record) => {
+        await saveCapture(record);
+        await Promise.allSettled([refreshContextMenus(), openWorkbenchTab(record.id)]);
+      },
     });
   });
 

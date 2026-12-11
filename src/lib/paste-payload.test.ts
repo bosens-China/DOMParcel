@@ -38,7 +38,7 @@ describe('resolvePastePlan', () => {
     const plan = resolvePastePlan(sampleCapture, DEFAULT_PREFERENCES, stalePlan);
     expect(plan.maxEdge).toBe(1568);
     expect(plan.enabledSlices).toHaveLength(3);
-    expect(plan.imageFormat).toBe('png');
+    expect(plan.imageFormat).toBe('webp');
   });
 
   it('applies matching Workbench edits including crop, custom cuts, and disabled slices', () => {

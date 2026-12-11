@@ -1,3 +1,6 @@
+import { IMAGE_FORMAT_OPTIONS } from './image-format';
+import type { ImageExportFormat } from './types';
+
 const TEXT_LIKE_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', '']);
 const CONTENT_EDITABLE_SELECTOR = '[contenteditable]:not([contenteditable="false"])';
 
@@ -161,7 +164,10 @@ function isUnrelatedFileInput(input: HTMLInputElement, anchor: HTMLElement | nul
   return false;
 }
 
-function scoreFileInput(input: HTMLInputElement, files: readonly File[]): number {
+function scoreFileInput(
+  input: HTMLInputElement,
+  files: ReadonlyArray<Pick<File, 'name' | 'type'>>,
+): number {
   let score = 0;
   if (input.multiple) score += 50;
   if (!input.accept) score += 20;
@@ -171,47 +177,44 @@ function scoreFileInput(input: HTMLInputElement, files: readonly File[]): number
   return score;
 }
 
-export function findCompatibleFileInput(
-  doc: Document,
-  anchor: HTMLElement | null,
-  files: readonly File[],
-  scope: 'local' | 'global' = 'local',
-): HTMLInputElement | null {
-  const pickBest = (list: Iterable<HTMLInputElement>): HTMLInputElement | null => {
-    const compatible = [...list].filter(
-      (input) => !isUnrelatedFileInput(input, anchor) && isFileInputCompatible(input, files),
-    );
-    if (compatible.length === 0) return null;
-    compatible.sort((a, b) => scoreFileInput(b, files) - scoreFileInput(a, files));
-    return compatible[0] ?? null;
-  };
-
+function* fileInputGroups(doc: Document, anchor: HTMLElement | null, includeGlobal: boolean) {
   if (anchor) {
     const form = anchor.closest('form');
     if (form) {
-      const inForm = pickBest(form.querySelectorAll<HTMLInputElement>('input[type="file"]'));
-      if (inForm) return inForm;
+      yield form.querySelectorAll<HTMLInputElement>('input[type="file"]');
     }
 
     let container: HTMLElement | null = anchor.parentElement;
     for (let depth = 0; depth < 5 && container && container !== doc.body; depth += 1) {
-      const nearby = pickBest(container.querySelectorAll<HTMLInputElement>('input[type="file"]'));
-      if (nearby) return nearby;
+      yield container.querySelectorAll<HTMLInputElement>('input[type="file"]');
       container = container.parentElement;
     }
 
     const rootNode = anchor.getRootNode();
     if (rootNode instanceof ShadowRoot) {
-      const inShadow = pickBest(rootNode.querySelectorAll<HTMLInputElement>('input[type="file"]'));
-      if (inShadow) return inShadow;
+      yield rootNode.querySelectorAll<HTMLInputElement>('input[type="file"]');
     }
   }
 
-  if (scope === 'local') {
-    return null;
+  if (includeGlobal) {
+    yield doc.querySelectorAll<HTMLInputElement>('input[type="file"]');
   }
+}
 
-  return pickBest(doc.querySelectorAll<HTMLInputElement>('input[type="file"]'));
+export function findCompatibleFileInput(
+  doc: Document,
+  anchor: HTMLElement | null,
+  files: ReadonlyArray<Pick<File, 'name' | 'type'>>,
+  scope: 'local' | 'global' = 'local',
+): HTMLInputElement | null {
+  for (const group of fileInputGroups(doc, anchor, scope === 'global')) {
+    const compatible = [...group].filter(
+      (input) => !isUnrelatedFileInput(input, anchor) && isFileInputCompatible(input, files),
+    );
+    compatible.sort((a, b) => scoreFileInput(b, files) - scoreFileInput(a, files));
+    if (compatible[0]) return compatible[0];
+  }
+  return null;
 }
 
 export function computeVisibleCenter(
@@ -234,4 +237,37 @@ export function computeVisibleCenter(
   }
 
   return { clientX: Math.round(vw / 2), clientY: Math.round(vh / 2) };
+}
+
+/**
+ * 探测目标页面的文件上传框是否接受 WebP：
+ * 若页面存在显式限制仅允许 PNG/JPG 的上传框，则自动回退到兼容格式。
+ */
+export function resolveCompatiblePasteFormat(
+  doc: Document,
+  preferredFormat: ImageExportFormat,
+  sliceCount = 1,
+): ImageExportFormat {
+  if (preferredFormat !== 'webp') {
+    return preferredFormat;
+  }
+
+  const count = Math.max(1, Math.floor(sliceCount));
+  const anchor = findTargetEditableElement(doc);
+  const candidates = IMAGE_FORMAT_OPTIONS.map(({ id, extension, mimeType }) => ({
+    id,
+    files: Array.from({ length: count }, (_, idx) => ({
+      name: `slice-${idx + 1}.${extension}`,
+      type: mimeType,
+    })),
+  }));
+
+  for (const group of fileInputGroups(doc, anchor, true)) {
+    const inputs = [...group].filter((input) => !isUnrelatedFileInput(input, anchor));
+    for (const { id, files } of candidates) {
+      if (inputs.some((input) => isFileInputCompatible(input, files))) return id;
+    }
+  }
+
+  return preferredFormat;
 }

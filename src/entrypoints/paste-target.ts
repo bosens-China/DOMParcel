@@ -1,5 +1,7 @@
 import { base64ToBytes } from '@/lib/html-capture-utils';
+import { isValidImageExportFormat } from '@/lib/image-format';
 import { injectFilesIntoPage } from '@/lib/paste-injector';
+import { resolveCompatiblePasteFormat } from '@/lib/paste-targets';
 
 declare global {
   interface Window {
@@ -111,18 +113,30 @@ export default defineUnlistedScript(() => {
   }
   window.__DOMPARCEL_PASTE_TARGET_BOUND__ = true;
 
-  browser.runtime.onMessage.addListener((message: unknown) => {
+  browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
     if (!message || typeof message !== 'object') return undefined;
     const msg = message as {
       type?: unknown;
       text?: unknown;
       tone?: unknown;
       durationMs?: unknown;
+      preferredFormat?: unknown;
+      sliceCount?: unknown;
     };
     if (msg.type === 'DOMPARCEL_PAGE_TOAST' && typeof msg.text === 'string') {
       const tone: ToastTone = msg.tone === 'success' || msg.tone === 'error' ? msg.tone : 'info';
       const durationMs = typeof msg.durationMs === 'number' ? msg.durationMs : 3200;
       showPageToast(msg.text, tone, durationMs);
+      return undefined;
+    }
+    if (msg.type === 'DOMPARCEL_PROBE_PASTE_FORMAT') {
+      const preferred = isValidImageExportFormat(msg.preferredFormat)
+        ? msg.preferredFormat
+        : 'webp';
+      const sliceCount = typeof msg.sliceCount === 'number' ? msg.sliceCount : 1;
+      const format = resolveCompatiblePasteFormat(document, preferred, sliceCount);
+      sendResponse({ ok: true, format });
+      return undefined;
     }
     return undefined;
   });

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { GripHorizontal, Plus, Scissors, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import type { LoadedCaptureTile } from '@/lib/renderer';
 import { MIN_SLICE_HEIGHT_PX } from '@/lib/slicing';
 import type { CaptureRecord, SliceSegment } from '@/lib/types';
 
@@ -9,7 +10,7 @@ type DragTarget =
 
 interface CanvasStageProps {
   capture: CaptureRecord;
-  imageUrl: string;
+  tiles: readonly LoadedCaptureTile[];
   cropTop: number;
   cropBottom: number;
   cutPoints: readonly number[];
@@ -25,7 +26,7 @@ interface CanvasStageProps {
 
 export function CanvasStage({
   capture,
-  imageUrl,
+  tiles,
   cropTop,
   cropBottom,
   cutPoints,
@@ -97,8 +98,18 @@ export function CanvasStage({
         style={containerStyle}
         className="relative select-none overflow-visible rounded-lg bg-white shadow-lg ring-1 ring-border"
       >
-        <div className="overflow-hidden rounded-lg">
-          <img src={imageUrl} alt={capture.title} draggable={false} className="block w-full" />
+        <div className="overflow-hidden rounded-lg leading-none">
+          {tiles.map((tile) => (
+            <img
+              key={tile.index}
+              src={tile.url}
+              alt={tile.index === 0 ? capture.title : ''}
+              width={tile.width}
+              height={tile.height}
+              draggable={false}
+              className="block h-auto w-full"
+            />
+          ))}
         </div>
 
         {cropTop > 0 && (

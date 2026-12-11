@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { ExportTaskKind } from '@/hooks/useWorkbenchExport';
+import { getImageFormatMeta } from '@/lib/image-format';
 import { formatShortcut } from '@/lib/platform';
 import type { ImageExportFormat } from '@/lib/types';
 
@@ -52,7 +53,7 @@ export function ExportMenu({
   const isBusy = exportTask !== 'idle';
   const pdfShortcut = formatShortcut('E');
   const zipShortcut = formatShortcut('S');
-  const formatLabel = imageFormat === 'png' ? 'PNG' : 'JPG';
+  const formatLabel = getImageFormatMeta(imageFormat).shortLabel;
 
   const busyLabel =
     exportTask === 'pdf-multi'
@@ -61,7 +62,9 @@ export function ExportMenu({
         ? '生成单页...'
         : exportTask === 'zip'
           ? '打包 ZIP...'
-          : '导出';
+          : exportTask === 'full-png'
+            ? '合成原图...'
+            : '导出';
 
   function clearTimers() {
     if (openTimerRef.current !== null) {
@@ -201,9 +204,7 @@ export function ExportMenu({
             <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <div className="font-semibold">完整原长图（PNG）</div>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                直接保存原始整页长图，不做切片与压缩
-              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">按原始像素尺寸导出整页长图</p>
             </div>
           </DropdownMenuItem>
         </DropdownMenuContent>

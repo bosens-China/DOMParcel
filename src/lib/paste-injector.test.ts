@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { computeVisibleCenter, isFileInputCompatible, matchesAcceptToken } from './paste-injector';
 
 describe('paste-injector file input matching', () => {
+  const webpFile = { name: 'page-01.webp', type: 'image/webp' };
   const pngFile = { name: 'page-01.png', type: 'image/png' };
   const jpgFile = { name: 'page-02.jpg', type: 'image/jpeg' };
   const pdfFile = { name: 'page.pdf', type: 'application/pdf' };
 
-  it('matches MIME wildcards, exact MIMEs, and file extensions', () => {
+  it('matches MIME wildcards, exact MIMEs, and file extensions including WebP', () => {
+    expect(matchesAcceptToken('*/*', webpFile)).toBe(true);
+    expect(matchesAcceptToken('image/*', webpFile)).toBe(true);
+    expect(matchesAcceptToken('.webp', webpFile)).toBe(true);
+    expect(matchesAcceptToken('image/png', webpFile)).toBe(false);
     expect(matchesAcceptToken('*/*', pngFile)).toBe(true);
     expect(matchesAcceptToken('image/*', pngFile)).toBe(true);
     expect(matchesAcceptToken('image/*', pdfFile)).toBe(false);

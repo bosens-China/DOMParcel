@@ -6,45 +6,47 @@ import { Card } from '@/components/ui/card';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import { formatShortcut } from '@/lib/platform';
+import { drawPlannedSegmentsToContext, type LoadedCaptureTile } from '@/lib/renderer';
 import { isSliceAiClear } from '@/lib/slicing';
+import { planTileSliceDraws } from '@/lib/tile-layout';
 import type { SliceSegment } from '@/lib/types';
 
 interface SliceThumbnailProps {
-  sourceImage: HTMLImageElement;
+  tiles: readonly LoadedCaptureTile[];
+  pixelWidth: number;
+  pixelHeight: number;
   slice: SliceSegment;
 }
 
-function SliceThumbnail({ sourceImage, slice }: SliceThumbnailProps) {
+function SliceThumbnail({ tiles, pixelWidth, pixelHeight, slice }: SliceThumbnailProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const previewWidth = Math.min(480, sourceImage.naturalWidth);
-    const ratio = previewWidth / Math.max(1, sourceImage.naturalWidth);
-    const previewHeight = Math.max(1, Math.round(slice.sourceHeight * ratio));
+    const previewWidth = Math.min(480, Math.max(1, pixelWidth));
+    const maxEdge = Math.max(
+      previewWidth,
+      Math.round(slice.sourceHeight * (previewWidth / Math.max(1, pixelWidth))),
+    );
+    const plan = planTileSliceDraws(
+      tiles,
+      pixelWidth,
+      pixelHeight,
+      slice.yStart,
+      slice.yEnd,
+      maxEdge,
+    );
 
-    canvas.width = previewWidth;
-    canvas.height = previewHeight;
+    canvas.width = plan.outputWidth;
+    canvas.height = plan.outputHeight;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(
-      sourceImage,
-      0,
-      slice.yStart,
-      sourceImage.naturalWidth,
-      slice.sourceHeight,
-      0,
-      0,
-      previewWidth,
-      previewHeight,
-    );
-  }, [sourceImage, slice.yStart, slice.sourceHeight]);
+    drawPlannedSegmentsToContext(ctx, tiles, plan);
+  }, [tiles, pixelWidth, pixelHeight, slice.yStart, slice.yEnd, slice.sourceHeight]);
 
   return (
     <canvas ref={canvasRef} className="block max-h-[360px] w-full object-contain object-top" />
@@ -52,7 +54,9 @@ function SliceThumbnail({ sourceImage, slice }: SliceThumbnailProps) {
 }
 
 interface SlicePreviewGridProps {
-  sourceImage: HTMLImageElement;
+  tiles: readonly LoadedCaptureTile[];
+  pixelWidth: number;
+  pixelHeight: number;
   slices: readonly SliceSegment[];
   resolvedMaxEdge: number | null;
   activeSliceIndex: number | null;
@@ -65,7 +69,9 @@ interface SlicePreviewGridProps {
 }
 
 export function SlicePreviewGrid({
-  sourceImage,
+  tiles,
+  pixelWidth,
+  pixelHeight,
   slices,
   resolvedMaxEdge,
   activeSliceIndex,
@@ -106,7 +112,7 @@ export function SlicePreviewGrid({
           const isSelected = activeSliceIndex === slice.index;
           const isCopied = copiedIndexes.has(slice.index);
           const isBusy = busySliceIndex === slice.index;
-          const isAiClear = isSliceAiClear(slice, sourceImage.naturalWidth, resolvedMaxEdge);
+          const isAiClear = isSliceAiClear(slice, pixelWidth, resolvedMaxEdge);
 
           return (
             <Card
@@ -199,7 +205,12 @@ export function SlicePreviewGrid({
 
               <div className="flex flex-1 items-start justify-center bg-muted/40 p-2">
                 <div className="w-full overflow-hidden rounded-md bg-white shadow-2xs ring-1 ring-border">
-                  <SliceThumbnail sourceImage={sourceImage} slice={slice} />
+                  <SliceThumbnail
+                    tiles={tiles}
+                    pixelWidth={pixelWidth}
+                    pixelHeight={pixelHeight}
+                    slice={slice}
+                  />
                 </div>
               </div>
             </Card>

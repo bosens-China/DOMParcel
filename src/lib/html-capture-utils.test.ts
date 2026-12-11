@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   assertCapturableUrl,
   base64ToBytes,
+  base64ToBytesFallback,
   bytesToBase64,
+  bytesToBase64Fallback,
   isCrossOriginHttpUrl,
   isSafeHttpUrl,
   readPngDimensions,
@@ -47,9 +49,16 @@ describe('html-capture-utils', () => {
     expect(readPngDimensions(new Uint8Array([1, 2, 3, 4]))).toBeNull();
   });
 
-  it('round-trips binary bytes through base64 without corruption', () => {
-    const original = new Uint8Array([0, 1, 127, 128, 254, 255, 42, 99]);
+  it('round-trips binary bytes through both native and fallback base64 paths without corruption', () => {
+    const original = new Uint8Array(70_000);
+    for (let i = 0; i < original.length; i += 1) {
+      original[i] = (i * 31 + 17) & 0xff;
+    }
+
     const encoded = bytesToBase64(original);
+    const fallbackEncoded = bytesToBase64Fallback(original);
+    expect(encoded).toBe(fallbackEncoded);
     expect(base64ToBytes(encoded)).toEqual(original);
+    expect(base64ToBytesFallback(fallbackEncoded)).toEqual(original);
   });
 });

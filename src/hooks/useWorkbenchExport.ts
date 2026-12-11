@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
+import { renderFullPng } from '@/lib/full-png-export';
+import { getImageFormatMeta } from '@/lib/image-format';
 import { buildMultiPagePdf, buildSinglePagePdf, type PdfImageInput } from '@/lib/pdf-export';
 import { formatBytes, formatShortcut, sanitizeFilename } from '@/lib/platform';
 import {
@@ -8,11 +10,12 @@ import {
   downloadBlob,
   MAX_CANVAS_DIMENSION,
   renderRegion,
+  renderRegionsParallel,
 } from '@/lib/renderer';
 import type { ImageExportFormat, SliceSegment } from '@/lib/types';
 import { buildSlicesZip, type ZipFileEntry } from '@/lib/zip-export';
 
-export type ExportTaskKind = 'idle' | 'zip' | 'pdf-multi' | 'pdf-single';
+export type ExportTaskKind = 'idle' | 'zip' | 'pdf-multi' | 'pdf-single' | 'full-png';
 
 interface UseWorkbenchExportParams {
   data: WorkbenchLoadedData;
@@ -51,13 +54,17 @@ export function useWorkbenchExport({
   const copiedIndexes: ReadonlySet<number> =
     copiedRecord.revision === revision ? copiedRecord.indexes : EMPTY_SET;
 
+  const { pixelWidth, pixelHeight } = data.capture;
+
   async function copySlice(slice: SliceSegment) {
     if (busySliceIndex !== null) return;
     setBusySliceIndex(slice.index);
     const toastId = toast.loading(`正在准备切片 #${slice.index + 1}...`);
     try {
       const rendered = await renderRegion(
-        data.sourceImage,
+        data.tiles,
+        pixelWidth,
+        pixelHeight,
         slice.yStart,
         slice.yEnd,
         resolvedMaxEdge,
@@ -86,7 +93,9 @@ export function useWorkbenchExport({
     const toastId = toast.loading(`正在导出切片 #${slice.index + 1}...`);
     try {
       const rendered = await renderRegion(
-        data.sourceImage,
+        data.tiles,
+        pixelWidth,
+        pixelHeight,
         slice.yStart,
         slice.yEnd,
         resolvedMaxEdge,
@@ -95,7 +104,7 @@ export function useWorkbenchExport({
       );
       const base = sanitizeFilename(data.capture.title);
       const suffix = slices.length > 1 ? `-${String(slice.index + 1).padStart(2, '0')}` : '';
-      const ext = imageFormat === 'png' ? 'png' : 'jpg';
+      const ext = getImageFormatMeta(imageFormat).extension;
       downloadBlob(rendered.blob, `${base}${suffix}.${ext}`);
       toast.success(`已下载切片 #${slice.index + 1}（${formatBytes(rendered.blob.size)}）`, {
         id: toastId,
@@ -116,28 +125,28 @@ export function useWorkbenchExport({
     }
 
     setExportTask('zip');
-    const toastId = toast.loading(`正在将 ${enabled.length} 张切片打包为 ZIP...`);
+    const toastId = toast.loading(`正在并行编码并将 ${enabled.length} 张切片打包为 ZIP...`);
     try {
       const base = sanitizeFilename(data.capture.title);
-      const ext = imageFormat === 'png' ? 'png' : 'jpg';
-      const entries: ZipFileEntry[] = [];
+      const ext = getImageFormatMeta(imageFormat).extension;
 
-      for (let i = 0; i < enabled.length; i += 1) {
-        const slice = enabled[i]!;
-        const rendered = await renderRegion(
-          data.sourceImage,
-          slice.yStart,
-          slice.yEnd,
-          resolvedMaxEdge,
-          imageFormat,
+      const renderedList = await renderRegionsParallel(
+        data.tiles,
+        pixelWidth,
+        pixelHeight,
+        enabled.map((slice) => ({
+          yStart: slice.yStart,
+          yEnd: slice.yEnd,
+          maxEdge: resolvedMaxEdge,
+          format: imageFormat,
           jpegQuality,
-        );
-        const indexLabel = String(i + 1).padStart(2, '0');
-        entries.push({
-          filename: `${base}-${indexLabel}.${ext}`,
-          bytes: rendered.bytes,
-        });
-      }
+        })),
+      );
+
+      const entries: ZipFileEntry[] = renderedList.map((rendered, i) => ({
+        filename: `${base}-${String(i + 1).padStart(2, '0')}.${ext}`,
+        bytes: rendered.bytes,
+      }));
 
       const zipBytes = buildSlicesZip(entries);
       const zipBlob = new Blob([zipBytes], { type: 'application/zip' });
@@ -161,27 +170,29 @@ export function useWorkbenchExport({
     }
 
     setExportTask('pdf-multi');
-    const toastId = toast.loading(`正在按当前切割线生成 ${enabled.length} 页高清 PDF...`);
+    const toastId = toast.loading(`正在并行渲染并生成 ${enabled.length} 页高清 PDF...`);
     try {
       const base = sanitizeFilename(data.capture.title);
-      const pages: PdfImageInput[] = [];
 
-      for (const slice of enabled) {
-        const rendered = await renderRegion(
-          data.sourceImage,
-          slice.yStart,
-          slice.yEnd,
-          resolvedMaxEdge,
-          'jpeg',
-          jpegQuality,
-        );
-        pages.push({
-          bytes: rendered.bytes,
+      const renderedList = await renderRegionsParallel(
+        data.tiles,
+        pixelWidth,
+        pixelHeight,
+        enabled.map((slice) => ({
+          yStart: slice.yStart,
+          yEnd: slice.yEnd,
+          maxEdge: resolvedMaxEdge,
           format: 'jpeg',
-          width: rendered.width,
-          height: rendered.height,
-        });
-      }
+          jpegQuality,
+        })),
+      );
+
+      const pages: PdfImageInput[] = renderedList.map((rendered) => ({
+        bytes: rendered.bytes,
+        format: 'jpeg',
+        width: rendered.width,
+        height: rendered.height,
+      }));
 
       const pdfBytes = await buildMultiPagePdf(pages, {
         pageWidthPt: pdfPageWidthPt,
@@ -207,7 +218,9 @@ export function useWorkbenchExport({
     try {
       const base = sanitizeFilename(data.capture.title);
       const rendered = await renderRegion(
-        data.sourceImage,
+        data.tiles,
+        pixelWidth,
+        pixelHeight,
         cropTop,
         cropBottom,
         null,
@@ -242,10 +255,22 @@ export function useWorkbenchExport({
     }
   }
 
-  function downloadFullOriginal() {
-    const base = sanitizeFilename(data.capture.title);
-    downloadBlob(data.capture.imageBlob, `${base}-full.png`);
-    toast.success(`已下载完整原长图（${formatBytes(data.capture.imageBlob.size)}）`);
+  async function downloadFullOriginal() {
+    if (exportTask !== 'idle') return;
+    setExportTask('full-png');
+    const toastId = toast.loading('正在合成完整原长图 PNG...');
+    try {
+      const base = sanitizeFilename(data.capture.title);
+      const blob = await renderFullPng(data.tiles);
+      downloadBlob(blob, `${base}-full.png`);
+      toast.success(`已下载完整原长图（${formatBytes(blob.size)}）`, {
+        id: toastId,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '合成完整原长图失败。', { id: toastId });
+    } finally {
+      setExportTask('idle');
+    }
   }
 
   return {

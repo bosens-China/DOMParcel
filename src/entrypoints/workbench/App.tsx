@@ -30,6 +30,7 @@ import { useWorkbenchExport } from '@/hooks/useWorkbenchExport';
 import { useWorkbenchState } from '@/hooks/useWorkbenchState';
 import { isSafeHttpUrl } from '@/lib/html-capture-utils';
 import { formatBytes, isEditableElement, matchesPrimaryShortcut } from '@/lib/platform';
+import { MIN_SLICE_HEIGHT_PX } from '@/lib/slicing';
 import type { RuntimeResponse, SettingsTabId } from '@/lib/types';
 
 type WorkbenchTab = 'canvas' | 'slices';
@@ -46,6 +47,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
   const [warningsDismissed, setWarningsDismissed] = useState(false);
 
   const state = useWorkbenchState(data);
+  const { suggestedCropBottom } = data.capture;
 
   const exporter = useWorkbenchExport({
     data,
@@ -139,7 +141,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
             </div>
             <p className="text-[11px] text-muted-foreground">
               {data.capture.pixelWidth} × {data.capture.pixelHeight} px ·{' '}
-              {formatBytes(data.capture.imageBlob.size)}
+              {formatBytes(data.capture.totalBytes)}
             </p>
           </div>
         </div>
@@ -212,7 +214,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
             onExportMultiPagePdf={() => void exporter.exportMultiPagePdf()}
             onExportSinglePagePdf={() => void exporter.exportSinglePagePdf()}
             onExportSlicesZip={() => void exporter.exportSlicesZip()}
-            onDownloadFullOriginal={exporter.downloadFullOriginal}
+            onDownloadFullOriginal={() => void exporter.downloadFullOriginal()}
           />
         </div>
       </header>
@@ -243,7 +245,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
           <TabsContent value="canvas" className="min-h-full">
             <CanvasStage
               capture={data.capture}
-              imageUrl={data.imageUrl}
+              tiles={data.tiles}
               cropTop={state.cropTop}
               cropBottom={state.cropBottom}
               cutPoints={state.cutPoints}
@@ -260,7 +262,9 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
 
           <TabsContent value="slices" className="min-h-full">
             <SlicePreviewGrid
-              sourceImage={data.sourceImage}
+              tiles={data.tiles}
+              pixelWidth={data.capture.pixelWidth}
+              pixelHeight={data.capture.pixelHeight}
               slices={state.slices}
               resolvedMaxEdge={state.resolvedMaxEdge}
               activeSliceIndex={state.activeSliceIndex}
@@ -284,6 +288,13 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
           onChangeCustomMaxEdge={state.changeCustomMaxEdge}
           onResetCuts={state.resetCuts}
           onResetCrop={state.resetCrop}
+          onApplySuggestedCrop={
+            suggestedCropBottom !== undefined &&
+            suggestedCropBottom >= state.cropTop + MIN_SLICE_HEIGHT_PX &&
+            suggestedCropBottom < state.cropBottom
+              ? () => state.changeCrop(state.cropTop, suggestedCropBottom)
+              : undefined
+          }
           onChangeImageFormat={state.changeImageFormat}
           onChangePdfPageWidth={state.changePdfPageWidth}
           onChangePdfMargin={state.changePdfMargin}

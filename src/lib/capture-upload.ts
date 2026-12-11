@@ -1,0 +1,274 @@
+import { base64ToBytes } from './html-capture-utils';
+import { sumCaptureTilesBytes } from './tile-layout';
+import type { CaptureRecord, CaptureTile } from './types';
+
+export const CAPTURE_UPLOAD_PORT_NAME = 'domparcel-capture-upload';
+export const CAPTURE_UPLOAD_TIMEOUT_MS = 30_000;
+
+export interface CaptureUploadMeta {
+  url: string;
+  title: string;
+  cssWidth: number;
+  cssHeight: number;
+  scale: number;
+  pixelWidth: number;
+  pixelHeight: number;
+  tileCount: number;
+  suggestedCropBottom?: number | null;
+  warnings: string[];
+}
+
+interface ActiveTileHeader {
+  index: number;
+  yOffset: number;
+  width: number;
+  height: number;
+  mimeType: string;
+}
+
+export interface UploadPortLike {
+  name: string;
+  postMessage: (message: Record<string, unknown>) => void;
+  disconnect: () => void;
+  onMessage: {
+    addListener: (listener: (msg: unknown) => void) => void;
+  };
+  onDisconnect: {
+    addListener: (listener: () => void) => void;
+  };
+}
+
+export interface CaptureUploadHandlers {
+  onSaving?: () => void;
+  onSaveCapture: (record: CaptureRecord) => Promise<void>;
+  timeoutMs?: number;
+}
+
+export function isValidUploadMeta(value: unknown): value is CaptureUploadMeta {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.url === 'string' &&
+    typeof v.title === 'string' &&
+    typeof v.cssWidth === 'number' &&
+    v.cssWidth > 0 &&
+    typeof v.cssHeight === 'number' &&
+    v.cssHeight > 0 &&
+    typeof v.scale === 'number' &&
+    v.scale > 0 &&
+    typeof v.pixelWidth === 'number' &&
+    v.pixelWidth > 0 &&
+    typeof v.pixelHeight === 'number' &&
+    v.pixelHeight > 0 &&
+    typeof v.tileCount === 'number' &&
+    Number.isInteger(v.tileCount) &&
+    v.tileCount > 0 &&
+    (v.suggestedCropBottom == null ||
+      (typeof v.suggestedCropBottom === 'number' &&
+        Number.isInteger(v.suggestedCropBottom) &&
+        v.suggestedCropBottom > 0 &&
+        v.suggestedCropBottom < v.pixelHeight)) &&
+    Array.isArray(v.warnings)
+  );
+}
+
+function isValidTileHeader(value: Record<string, unknown>): ActiveTileHeader | null {
+  const { index, yOffset, width, height, mimeType } = value;
+  if (
+    typeof index !== 'number' ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    typeof yOffset !== 'number' ||
+    yOffset < 0 ||
+    typeof width !== 'number' ||
+    width <= 0 ||
+    typeof height !== 'number' ||
+    height <= 0 ||
+    typeof mimeType !== 'string' ||
+    !mimeType.startsWith('image/')
+  ) {
+    return null;
+  }
+  return { index, yOffset, width, height, mimeType };
+}
+
+export function handleCaptureUploadPort(
+  port: UploadPortLike,
+  handlers: CaptureUploadHandlers,
+): void {
+  if (port.name !== CAPTURE_UPLOAD_PORT_NAME) return;
+
+  const timeoutMs = handlers.timeoutMs ?? CAPTURE_UPLOAD_TIMEOUT_MS;
+  let meta: CaptureUploadMeta | null = null;
+  let activeTile: ActiveTileHeader | null = null;
+  let tileChunks: Uint8Array<ArrayBuffer>[] = [];
+  const tiles: CaptureTile[] = [];
+  let disconnected = false;
+  let aborted = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const cleanupBuffers = () => {
+    meta = null;
+    activeTile = null;
+    tileChunks = [];
+    tiles.length = 0;
+  };
+
+  const safePost = (payload: Record<string, unknown>) => {
+    if (disconnected) return;
+    try {
+      port.postMessage(payload);
+    } catch {
+      // 标签页提前关闭时静默忽略
+    }
+  };
+
+  const failUpload = (error: string, disconnectPort = false) => {
+    if (aborted) return;
+    aborted = true;
+    clearTimer();
+    cleanupBuffers();
+    safePost({ ok: false, error });
+    if (disconnectPort && !disconnected) {
+      disconnected = true;
+      try {
+        port.disconnect();
+      } catch {
+        // 忽略重复断开错误
+      }
+    }
+  };
+
+  const refreshTimeout = () => {
+    clearTimer();
+    timer = setTimeout(() => {
+      failUpload('接收长图分包数据超时，请重试。', true);
+    }, timeoutMs);
+  };
+
+  refreshTimeout();
+
+  port.onDisconnect.addListener(() => {
+    disconnected = true;
+    aborted = true;
+    clearTimer();
+    cleanupBuffers();
+  });
+
+  port.onMessage.addListener((raw: unknown) => {
+    if (aborted) return;
+    if (!raw || typeof raw !== 'object' || !('kind' in raw)) return;
+    refreshTimeout();
+
+    const msg = raw as Record<string, unknown>;
+
+    if (msg.kind === 'start') {
+      if (!isValidUploadMeta(msg.meta)) {
+        failUpload('长图元数据格式无效。');
+        return;
+      }
+      meta = msg.meta;
+      activeTile = null;
+      tileChunks = [];
+      tiles.length = 0;
+      return;
+    }
+
+    if (msg.kind === 'tile-start') {
+      if (!meta || activeTile !== null) {
+        failUpload('长图条带传输顺序异常。');
+        return;
+      }
+      const parsed = isValidTileHeader(msg);
+      if (!parsed || parsed.index !== tiles.length) {
+        failUpload('长图条带头部信息无效。');
+        return;
+      }
+      activeTile = parsed;
+      tileChunks = [];
+      return;
+    }
+
+    if (msg.kind === 'tile-chunk') {
+      if (!meta || !activeTile || typeof msg.base64 !== 'string') {
+        failUpload('长图条带数据包格式无效。');
+        return;
+      }
+      try {
+        tileChunks.push(base64ToBytes(msg.base64));
+      } catch {
+        failUpload('长图条带数据解码失败。');
+      }
+      return;
+    }
+
+    if (msg.kind === 'tile-end') {
+      if (!meta || !activeTile || tileChunks.length === 0) {
+        failUpload('长图条带数据为空或未完整结束。');
+        return;
+      }
+      const blob = new Blob(tileChunks, { type: activeTile.mimeType });
+      tiles.push({
+        index: activeTile.index,
+        yOffset: activeTile.yOffset,
+        width: activeTile.width,
+        height: activeTile.height,
+        blob,
+      });
+      activeTile = null;
+      tileChunks = [];
+      return;
+    }
+
+    if (msg.kind === 'end') {
+      if (!meta || activeTile !== null || tiles.length !== meta.tileCount) {
+        failUpload('长图条带数量不完整，保存失败。');
+        return;
+      }
+      aborted = true;
+      clearTimer();
+
+      const captureMeta = meta;
+      const capturedTiles = [...tiles];
+      cleanupBuffers();
+
+      const captureId = crypto.randomUUID();
+      const record: CaptureRecord = {
+        id: captureId,
+        url: captureMeta.url,
+        title: captureMeta.title,
+        capturedAt: Date.now(),
+        cssWidth: captureMeta.cssWidth,
+        cssHeight: captureMeta.cssHeight,
+        scale: captureMeta.scale,
+        pixelWidth: captureMeta.pixelWidth,
+        pixelHeight: captureMeta.pixelHeight,
+        tiles: capturedTiles,
+        totalBytes: sumCaptureTilesBytes(capturedTiles),
+        suggestedCropBottom: captureMeta.suggestedCropBottom ?? undefined,
+        warnings: captureMeta.warnings,
+      };
+
+      handlers.onSaving?.();
+
+      void handlers
+        .onSaveCapture(record)
+        .then(() => {
+          safePost({ ok: true, captureId });
+        })
+        .catch((error) => {
+          safePost({
+            ok: false,
+            error: error instanceof Error ? error.message : '保存长图失败。',
+          });
+        });
+    }
+  });
+}

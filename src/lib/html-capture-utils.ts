@@ -90,7 +90,15 @@ export function readPngDimensions(bytes: Uint8Array): { width: number; height: n
   return { width, height };
 }
 
-export function bytesToBase64(bytes: Uint8Array): string {
+type Uint8ArrayWithNativeBase64 = Uint8Array & {
+  toBase64?: () => string;
+};
+
+type Uint8ArrayConstructorWithNativeBase64 = Uint8ArrayConstructor & {
+  fromBase64?: (base64: string) => Uint8Array<ArrayBuffer>;
+};
+
+export function bytesToBase64Fallback(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
   let binary = '';
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -100,7 +108,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+export function base64ToBytesFallback(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
   const buffer = new ArrayBuffer(binary.length);
   const bytes = new Uint8Array(buffer);
@@ -108,4 +116,20 @@ export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  const nativeToBase64 = (bytes as Uint8ArrayWithNativeBase64).toBase64;
+  if (typeof nativeToBase64 === 'function') {
+    return nativeToBase64.call(bytes);
+  }
+  return bytesToBase64Fallback(bytes);
+}
+
+export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+  const nativeFromBase64 = (Uint8Array as Uint8ArrayConstructorWithNativeBase64).fromBase64;
+  if (typeof nativeFromBase64 === 'function') {
+    return nativeFromBase64.call(Uint8Array, base64);
+  }
+  return base64ToBytesFallback(base64);
 }

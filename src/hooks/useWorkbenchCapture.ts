@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadImageFromUrl } from '@/lib/renderer';
+import { loadCaptureTiles, type LoadedCaptureTile } from '@/lib/renderer';
 import {
   DEFAULT_PREFERENCES,
   getCapture,
@@ -11,8 +11,7 @@ import type { CaptureRecord, CaptureSlicePlan, UserPreferences } from '@/lib/typ
 
 export interface WorkbenchLoadedData {
   capture: CaptureRecord;
-  imageUrl: string;
-  sourceImage: HTMLImageElement;
+  tiles: LoadedCaptureTile[];
   preferences: UserPreferences;
   savedPlan?: CaptureSlicePlan;
 }
@@ -32,7 +31,13 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
 
   useEffect(() => {
     let cancelled = false;
-    let allocatedUrl: string | null = null;
+    let allocatedUrls: string[] = [];
+
+    function revokeUrls(urls: readonly string[]) {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+    }
 
     async function load() {
       setLoading(true);
@@ -56,44 +61,41 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
 
         if (cancelled) return;
 
-        if (!targetRecord || !(targetRecord.imageBlob instanceof Blob)) {
-          throw new Error('未找到对应的长截图数据，可能已被清理。请回到网页重新点击插件生成。');
+        if (!targetRecord || targetRecord.tiles.length === 0) {
+          throw new Error('未找到对应的长图数据，可能已被清理。请回到网页重新点击插件生成。');
         }
 
-        const imageUrl = URL.createObjectURL(targetRecord.imageBlob);
-        allocatedUrl = imageUrl;
-
-        const [sourceImage, savedPlan] = await Promise.all([
-          loadImageFromUrl(imageUrl),
+        const [decoded, savedPlan] = await Promise.all([
+          loadCaptureTiles(targetRecord.tiles),
           loadSlicePlan(targetRecord.id).catch(() => undefined),
         ]);
 
         if (cancelled) {
-          URL.revokeObjectURL(imageUrl);
-          allocatedUrl = null;
+          revokeUrls(decoded.urls);
           return;
         }
 
+        allocatedUrls = decoded.urls;
+
         const normalizedCapture: CaptureRecord = {
           ...targetRecord,
-          pixelWidth: sourceImage.naturalWidth || targetRecord.pixelWidth,
-          pixelHeight: sourceImage.naturalHeight || targetRecord.pixelHeight,
+          pixelWidth: decoded.pixelWidth || targetRecord.pixelWidth,
+          pixelHeight: decoded.pixelHeight || targetRecord.pixelHeight,
         };
 
         setData({
           capture: normalizedCapture,
-          imageUrl,
-          sourceImage,
+          tiles: decoded.loadedTiles,
           preferences,
           savedPlan,
         });
       } catch (err) {
-        if (allocatedUrl) {
-          URL.revokeObjectURL(allocatedUrl);
-          allocatedUrl = null;
+        if (allocatedUrls.length > 0) {
+          revokeUrls(allocatedUrls);
+          allocatedUrls = [];
         }
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : '加载长截图失败，请重试。');
+          setError(err instanceof Error ? err.message : '加载长图失败，请重试。');
           setData(null);
         }
       } finally {
@@ -107,9 +109,9 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
 
     return () => {
       cancelled = true;
-      if (allocatedUrl) {
-        URL.revokeObjectURL(allocatedUrl);
-        allocatedUrl = null;
+      if (allocatedUrls.length > 0) {
+        revokeUrls(allocatedUrls);
+        allocatedUrls = [];
       }
     };
   }, [reloadTick]);

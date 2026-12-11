@@ -1,9 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { isValidImageExportFormat } from './image-format';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE } from './slicing';
+import { sumCaptureTilesBytes } from './tile-layout';
 import type { CaptureRecord, CaptureSlicePlan, CaptureSummary, UserPreferences } from './types';
 
 const DB_NAME = 'domparcel-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_CAPTURES = 'captures';
 
 export const PREFERENCES_STORAGE_KEY = 'domparcel:preferences:v1';
@@ -24,7 +26,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'system',
   defaultPreset: 'conservative',
   customMaxEdge: 1568,
-  imageFormat: 'png',
+  imageFormat: 'webp',
   jpegQuality: 0.92,
   pdfPageWidthPt: 595,
   pdfMarginPt: 0,
@@ -45,8 +47,13 @@ function clampPreferences(prefs: UserPreferences): UserPreferences {
     ? Math.min(120, Math.max(0, Math.round(prefs.pdfMarginPt)))
     : DEFAULT_PREFERENCES.pdfMarginPt;
 
+  const imageFormat = isValidImageExportFormat(prefs.imageFormat)
+    ? prefs.imageFormat
+    : DEFAULT_PREFERENCES.imageFormat;
+
   return {
     ...prefs,
+    imageFormat,
     customMaxEdge,
     pdfPageWidthPt,
     pdfMarginPt,
@@ -58,14 +65,10 @@ let dbPromise: Promise<IDBPDatabase<DomParcelDbSchema>> | null = null;
 function getDb(): Promise<IDBPDatabase<DomParcelDbSchema>> {
   if (!dbPromise) {
     dbPromise = openDB<DomParcelDbSchema>(DB_NAME, DB_VERSION, {
-      upgrade(db, oldVersion) {
-        if (oldVersion < 2 && db.objectStoreNames.contains(STORE_CAPTURES)) {
-          db.deleteObjectStore(STORE_CAPTURES);
-        }
-        if (!db.objectStoreNames.contains(STORE_CAPTURES)) {
-          const store = db.createObjectStore(STORE_CAPTURES, { keyPath: 'id' });
-          store.createIndex('capturedAt', 'capturedAt', { unique: false });
-        }
+      upgrade(db) {
+        if (db.objectStoreNames.contains(STORE_CAPTURES)) return;
+        const store = db.createObjectStore(STORE_CAPTURES, { keyPath: 'id' });
+        store.createIndex('capturedAt', 'capturedAt', { unique: false });
       },
       terminated() {
         dbPromise = null;
@@ -108,16 +111,42 @@ export async function saveCapture(record: CaptureRecord): Promise<void> {
   await pruneExpiredCaptures();
 }
 
+function hasValidCaptureTiles(record: CaptureRecord): boolean {
+  const { tiles } = record;
+  return (
+    Array.isArray(tiles) &&
+    tiles.length > 0 &&
+    tiles.every(
+      (tile) =>
+        tile?.blob instanceof Blob &&
+        typeof tile.width === 'number' &&
+        tile.width > 0 &&
+        typeof tile.height === 'number' &&
+        tile.height > 0,
+    )
+  );
+}
+
+function resolveRecordBytes(record: CaptureRecord): number {
+  if (typeof record.totalBytes === 'number' && record.totalBytes > 0) {
+    return record.totalBytes;
+  }
+  return sumCaptureTilesBytes(record.tiles);
+}
+
 export async function getCapture(id: string): Promise<CaptureRecord | undefined> {
   const db = await getDb();
   const record = await db.get(STORE_CAPTURES, id);
-  if (!record || !(record.imageBlob instanceof Blob)) return undefined;
+  if (!record || !hasValidCaptureTiles(record)) return undefined;
   if (isCaptureExpired(record.capturedAt)) {
     void db.delete(STORE_CAPTURES, id).catch(() => undefined);
     void removeSlicePlans([id]).catch(() => undefined);
     return undefined;
   }
-  return record;
+  return {
+    ...record,
+    totalBytes: resolveRecordBytes(record),
+  };
 }
 
 export async function getLatestCapture(): Promise<CaptureRecord | undefined> {
@@ -135,8 +164,11 @@ export async function getLatestCapture(): Promise<CaptureRecord | undefined> {
       hasExpired = true;
       break;
     }
-    if (item.imageBlob instanceof Blob) {
-      latest = item;
+    if (hasValidCaptureTiles(item)) {
+      latest = {
+        ...item,
+        totalBytes: resolveRecordBytes(item),
+      };
       break;
     }
     cursor = await cursor.continue();
@@ -174,7 +206,7 @@ export async function listCaptureSummaries(limit?: number): Promise<CaptureSumma
       hasExpired = true;
       break;
     }
-    if (item.imageBlob instanceof Blob) {
+    if (hasValidCaptureTiles(item)) {
       summaries.push({
         id: item.id,
         url: item.url,
@@ -182,7 +214,7 @@ export async function listCaptureSummaries(limit?: number): Promise<CaptureSumma
         capturedAt: item.capturedAt,
         pixelWidth: item.pixelWidth,
         pixelHeight: item.pixelHeight,
-        byteSize: item.imageBlob.size,
+        byteSize: resolveRecordBytes(item),
       });
       if (limit !== undefined && summaries.length >= limit) {
         break;
@@ -223,7 +255,6 @@ export function savePreferences(partial: Partial<UserPreferences>): Promise<User
 }
 
 const VALID_PRESET_IDS = new Set(['conservative', 'chatgpt', 'gemini', 'original', 'custom']);
-const VALID_IMAGE_FORMATS = new Set(['png', 'jpeg']);
 
 function isFiniteNumberArray(value: unknown): value is number[] {
   return (
@@ -247,8 +278,7 @@ function isValidSlicePlan(value: unknown): value is CaptureSlicePlan {
     Number.isFinite(plan.cropBottom) &&
     isFiniteNumberArray(plan.cutPoints) &&
     isFiniteNumberArray(plan.disabledIndexes) &&
-    typeof plan.imageFormat === 'string' &&
-    VALID_IMAGE_FORMATS.has(plan.imageFormat) &&
+    isValidImageExportFormat(plan.imageFormat) &&
     typeof plan.jpegQuality === 'number' &&
     Number.isFinite(plan.jpegQuality) &&
     typeof plan.updatedAt === 'number' &&

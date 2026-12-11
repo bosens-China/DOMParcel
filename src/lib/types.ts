@@ -1,6 +1,6 @@
 export type SlicePresetId = 'conservative' | 'chatgpt' | 'gemini' | 'original' | 'custom';
 
-export type ImageExportFormat = 'png' | 'jpeg';
+export type ImageExportFormat = 'webp' | 'png' | 'jpeg';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -19,6 +19,18 @@ export interface CaptureSlicePlan {
   updatedAt: number;
 }
 
+export interface CaptureTile {
+  index: number;
+  /** 该条带在整张长图中的起始物理像素 Y 坐标 */
+  yOffset: number;
+  /** 该条带的物理像素宽度 */
+  width: number;
+  /** 该条带的物理像素高度 */
+  height: number;
+  /** 条带图像数据（默认高质 image/webp，降级时为 image/png） */
+  blob: Blob;
+}
+
 export interface CaptureRecord {
   id: string;
   url: string;
@@ -29,7 +41,9 @@ export interface CaptureRecord {
   scale: number;
   pixelWidth: number;
   pixelHeight: number;
-  imageBlob: Blob;
+  tiles: CaptureTile[];
+  totalBytes: number;
+  suggestedCropBottom?: number;
   warnings?: string[];
 }
 

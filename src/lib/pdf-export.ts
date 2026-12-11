@@ -1,5 +1,4 @@
 import { PDFDocument } from 'pdf-lib';
-import type { ImageExportFormat } from './types';
 
 /**
  * PDF 1.7 默认用户单位单页上限为 14,400 pt（200 英寸），
@@ -8,9 +7,11 @@ import type { ImageExportFormat } from './types';
 export const MAX_PDF_PAGE_DIMENSION_PT = 14400;
 export const DEFAULT_PDF_PAGE_WIDTH_PT = 595;
 
+export type PdfEmbedImageFormat = 'png' | 'jpeg';
+
 export interface PdfImageInput {
   bytes: Uint8Array;
-  format: ImageExportFormat;
+  format: PdfEmbedImageFormat;
   width: number;
   height: number;
 }

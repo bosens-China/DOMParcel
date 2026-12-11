@@ -5,6 +5,7 @@ import { NativeSelect } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
+import { getImageFormatMeta, IMAGE_FORMAT_OPTIONS } from '@/lib/image-format';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE, SLICE_PRESETS } from '@/lib/slicing';
 import type { ImageExportFormat, SlicePresetId } from '@/lib/types';
 
@@ -21,6 +22,7 @@ interface SliceConfigPanelProps {
   onChangePdfMargin: (marginPt: number) => void;
   onResetCuts: () => void;
   onResetCrop: () => void;
+  onApplySuggestedCrop?: () => void;
 }
 
 export function SliceConfigPanel({
@@ -36,6 +38,7 @@ export function SliceConfigPanel({
   onChangePdfMargin,
   onResetCuts,
   onResetCrop,
+  onApplySuggestedCrop,
 }: SliceConfigPanelProps) {
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-card">
@@ -73,6 +76,13 @@ export function SliceConfigPanel({
           </CardHeader>
 
           <CardContent className="space-y-1.5 pt-0">
+            {onApplySuggestedCrop && (
+              <ActionTooltip label="应用后可还原首尾裁剪">
+                <Button size="sm" variant="outline" onClick={onApplySuggestedCrop}>
+                  按建议裁剪底部
+                </Button>
+              </ActionTooltip>
+            )}
             {SLICE_PRESETS.map((item) => {
               const active = preset === item.id;
               return (
@@ -129,9 +139,15 @@ export function SliceConfigPanel({
                 value={imageFormat}
                 onChange={(e) => onChangeImageFormat(e.target.value as ImageExportFormat)}
               >
-                <option value="png">PNG 无损</option>
-                <option value="jpeg">JPG 轻量</option>
+                {IMAGE_FORMAT_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.optionLabel}
+                  </option>
+                ))}
               </NativeSelect>
+              <span className="mt-1.5 block text-[11px] leading-relaxed text-muted-foreground">
+                {getImageFormatMeta(imageFormat).hint}
+              </span>
             </label>
 
             <div className="grid grid-cols-2 gap-2">

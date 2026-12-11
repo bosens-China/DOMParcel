@@ -8,6 +8,7 @@ import { NumericInput } from '@/components/ui/numeric-input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/cn';
+import { IMAGE_FORMAT_OPTIONS } from '@/lib/image-format';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE, SLICE_PRESETS } from '@/lib/slicing';
 import {
   CAPTURE_RETENTION_DAYS,
@@ -214,8 +215,11 @@ export function App() {
                         )
                       }
                     >
-                      <option value="png">PNG 无损</option>
-                      <option value="jpeg">JPG 轻量</option>
+                      {IMAGE_FORMAT_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.optionLabel}
+                        </option>
+                      ))}
                     </NativeSelect>
                   </label>
 

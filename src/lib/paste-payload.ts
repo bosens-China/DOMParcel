@@ -1,19 +1,22 @@
+import { getImageFormatMeta } from './image-format';
 import { sanitizeFilename } from './platform';
-import { MAX_CANVAS_DIMENSION } from './renderer';
 import {
   buildSliceSegments,
   clampCropBounds,
   computeAutoCutPoints,
-  computeOutputDimensions,
   resolveMaxEdge,
 } from './slicing';
+import { planTileSliceDraws, runWithConcurrency, type TileSliceRenderPlan } from './tile-layout';
 import type {
   CaptureRecord,
   CaptureSlicePlan,
+  CaptureTile,
   ImageExportFormat,
   SliceSegment,
   UserPreferences,
 } from './types';
+
+const PASTE_ENCODE_CONCURRENCY = 3;
 
 export interface PasteFilePayload {
   name: string;
@@ -76,32 +79,88 @@ export function resolvePastePlan(
   };
 }
 
-async function renderBitmapRegion(
-  bitmap: ImageBitmap,
-  yStart: number,
-  yEnd: number,
-  maxEdge: number | null,
+interface TileBitmapLeasePool {
+  acquire: (tileIndex: number) => Promise<ImageBitmap>;
+  release: (tileIndex: number) => void;
+  closeAll: () => Promise<void>;
+}
+
+function createTileBitmapLeasePool(
+  tiles: readonly CaptureTile[],
+  slicePlans: readonly TileSliceRenderPlan[],
+): TileBitmapLeasePool {
+  const remainingRefs = new Map<number, number>();
+  for (const plan of slicePlans) {
+    for (const seg of plan.segments) {
+      remainingRefs.set(seg.tileIndex, (remainingRefs.get(seg.tileIndex) ?? 0) + 1);
+    }
+  }
+
+  const bitmapTasks = new Map<number, Promise<ImageBitmap>>();
+
+  return {
+    acquire(tileIndex: number): Promise<ImageBitmap> {
+      const existing = bitmapTasks.get(tileIndex);
+      if (existing) return existing;
+
+      const tile = tiles[tileIndex];
+      if (!tile) {
+        return Promise.reject(new Error(`缺少第 ${tileIndex + 1} 块长图条带数据。`));
+      }
+
+      const task = createImageBitmap(tile.blob);
+      bitmapTasks.set(tileIndex, task);
+      return task;
+    },
+
+    release(tileIndex: number): void {
+      const left = (remainingRefs.get(tileIndex) ?? 1) - 1;
+      if (left > 0) {
+        remainingRefs.set(tileIndex, left);
+        return;
+      }
+      remainingRefs.delete(tileIndex);
+      const task = bitmapTasks.get(tileIndex);
+      if (task) {
+        bitmapTasks.delete(tileIndex);
+        void task
+          .then((bmp) => {
+            bmp.close();
+          })
+          .catch(() => undefined);
+      }
+    },
+
+    async closeAll(): Promise<void> {
+      const pending = [...bitmapTasks.values()];
+      bitmapTasks.clear();
+      remainingRefs.clear();
+      const settled = await Promise.allSettled(pending);
+      for (const item of settled) {
+        if (item.status === 'fulfilled') {
+          try {
+            item.value.close();
+          } catch {
+            // 忽略已关闭位图
+          }
+        }
+      }
+    },
+  };
+}
+
+async function renderPlannedSliceInServiceWorker(
+  renderPlan: TileSliceRenderPlan,
+  leasePool: TileBitmapLeasePool,
   format: ImageExportFormat,
   jpegQuality: number,
 ): Promise<{
   bytes: Uint8Array<ArrayBuffer>;
   mimeType: string;
 }> {
-  const sourceWidth = Math.max(1, bitmap.width);
-  const clampedStart = Math.max(0, Math.min(bitmap.height - 1, Math.round(yStart)));
-  const clampedEnd = Math.max(clampedStart + 1, Math.min(bitmap.height, Math.round(yEnd)));
-  const sourceHeight = Math.max(1, clampedEnd - clampedStart);
-
-  const effectiveMaxEdge =
-    maxEdge === null ? MAX_CANVAS_DIMENSION : Math.min(maxEdge, MAX_CANVAS_DIMENSION);
-
-  const { outputWidth, outputHeight } = computeOutputDimensions(
-    sourceWidth,
-    sourceHeight,
-    effectiveMaxEdge,
-  );
-
+  const { outputWidth, outputHeight, segments } = renderPlan;
   const canvas = new OffscreenCanvas(outputWidth, outputHeight);
+
   try {
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -116,26 +175,33 @@ async function renderBitmapRegion(
       ctx.fillRect(0, 0, outputWidth, outputHeight);
     }
 
-    ctx.drawImage(
-      bitmap,
-      0,
-      clampedStart,
-      sourceWidth,
-      sourceHeight,
-      0,
-      0,
-      outputWidth,
-      outputHeight,
-    );
+    for (const seg of segments) {
+      try {
+        const bitmap = await leasePool.acquire(seg.tileIndex);
+        ctx.drawImage(
+          bitmap,
+          0,
+          seg.srcY,
+          seg.srcWidth,
+          seg.srcHeight,
+          0,
+          seg.destY,
+          outputWidth,
+          seg.destHeight,
+        );
+      } finally {
+        leasePool.release(seg.tileIndex);
+      }
+    }
 
-    const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+    const formatMeta = getImageFormatMeta(format);
     const blob = await canvas.convertToBlob({
-      type: mimeType,
-      quality: format === 'jpeg' ? jpegQuality : undefined,
+      type: formatMeta.mimeType,
+      quality: formatMeta.lossy ? jpegQuality : undefined,
     });
     const bytes = new Uint8Array(await blob.arrayBuffer());
 
-    return { bytes, mimeType };
+    return { bytes, mimeType: formatMeta.mimeType };
   } finally {
     // 主动释放 OffscreenCanvas 像素缓冲，避免超长图连续切片触发 Service Worker 内存峰值
     canvas.width = 0;
@@ -147,38 +213,46 @@ export async function buildPasteSlicesForCapture(
   capture: CaptureRecord,
   preferences: UserPreferences,
   savedPlan?: CaptureSlicePlan,
+  formatOverride?: ImageExportFormat,
 ): Promise<BuiltPasteBundle> {
   const baseName = sanitizeFilename(capture.title);
-  const bitmap = await createImageBitmap(capture.imageBlob);
+  const plan = resolvePastePlan(capture, preferences, savedPlan);
+  const effectiveFormat = formatOverride ?? plan.imageFormat;
+  const ext = getImageFormatMeta(effectiveFormat).extension;
+  const total = plan.enabledSlices.length;
+
+  const slicePlans = plan.enabledSlices.map((slice) =>
+    planTileSliceDraws(
+      capture.tiles,
+      capture.pixelWidth,
+      capture.pixelHeight,
+      slice.yStart,
+      slice.yEnd,
+      plan.maxEdge,
+    ),
+  );
+
+  const leasePool = createTileBitmapLeasePool(capture.tiles, slicePlans);
 
   try {
-    const normalizedCapture = {
-      id: capture.id,
-      pixelWidth: bitmap.width || capture.pixelWidth,
-      pixelHeight: bitmap.height || capture.pixelHeight,
-    };
-    const plan = resolvePastePlan(normalizedCapture, preferences, savedPlan);
-    const ext = plan.imageFormat === 'png' ? 'png' : 'jpg';
-    const files: PasteFilePayload[] = [];
-    const total = plan.enabledSlices.length;
-
-    for (let i = 0; i < total; i += 1) {
-      const slice = plan.enabledSlices[i]!;
-      const rendered = await renderBitmapRegion(
-        bitmap,
-        slice.yStart,
-        slice.yEnd,
-        plan.maxEdge,
-        plan.imageFormat,
-        plan.jpegQuality,
-      );
-      const suffix = total > 1 ? `-${String(i + 1).padStart(2, '0')}` : '';
-      files.push({
-        name: `${baseName}${suffix}.${ext}`,
-        mimeType: rendered.mimeType,
-        bytes: rendered.bytes,
-      });
-    }
+    const files = await runWithConcurrency(
+      slicePlans,
+      PASTE_ENCODE_CONCURRENCY,
+      async (renderPlan, i) => {
+        const rendered = await renderPlannedSliceInServiceWorker(
+          renderPlan,
+          leasePool,
+          effectiveFormat,
+          plan.jpegQuality,
+        );
+        const suffix = total > 1 ? `-${String(i + 1).padStart(2, '0')}` : '';
+        return {
+          name: `${baseName}${suffix}.${ext}`,
+          mimeType: rendered.mimeType,
+          bytes: rendered.bytes,
+        };
+      },
+    );
 
     return {
       files,
@@ -186,6 +260,6 @@ export async function buildPasteSlicesForCapture(
       captureTitle: capture.title,
     };
   } finally {
-    bitmap.close();
+    await leasePool.closeAll();
   }
 }
