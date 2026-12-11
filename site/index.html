@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DOMParcel — 面向多模态 AI 的网页长截图与高清切片插件</title>
+    <title>DOMParcel —— 面向多模态 AI 的网页长图与高清切片插件</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -102,19 +102,21 @@
   </head>
   <body>
     <main>
-      <span class="badge">Chrome Extension · 100% Local Processing</span>
+      <span class="badge">Chrome 扩展 · 100% 本地运行</span>
       <h1>DOMParcel</h1>
       <p class="lead">
-        专为多模态 AI（ChatGPT、Google Gemini、Claude）打造的网页长截图工具。直接从已渲染 HTML
-        一次性生成完整长图，自动按 AI 清晰度上限切片微调，并支持一键导出高清多页 PDF 或切片 ZIP。
+        专为多模态 AI（ChatGPT、Google AI Studio、Gemini、Claude）打造的网页长图工具。直接从已渲染
+        HTML 一次性生成完整长图，按 AI
+        清晰度上限自动切片并支持手动微调；右键即可一键粘贴多张高清切片到 AI 输入框，或导出高清多页
+        PDF 与 ZIP。
       </p>
 
       <div class="grid">
         <div class="card">
           <h2>HTML 直出完整长图</h2>
           <p>
-            用户自行滑完页面后点击即可直接从已渲染 DOM
-            生成整张长截图，不滚屏、无调试提示条，自动内联跨域商品图。
+            手动滑完页面后点击扩展图标，即可从已渲染 HTML
+            直接生成完整长图；不滚屏、无调试提示条，自动内联跨域图片。
           </p>
         </div>
         <div class="card">
@@ -125,17 +127,24 @@
           </p>
         </div>
         <div class="card">
+          <h2>右键一键粘贴多张切片</h2>
+          <p>
+            突破浏览器剪贴板单图限制：在 ChatGPT、Google AI Studio 等 AI
+            对话输入框右键，即可一次性粘贴最近或历史长图的全部高清切片，工作台调过的切割线也会自动同步。
+          </p>
+        </div>
+        <div class="card">
           <h2>多页 PDF 与 ZIP 打包</h2>
           <p>
-            切割线一次调好，直接复用于高清多页 PDF（单文件喂 AI）、自定义单页
-            PDF、单张秒复制与全部切片 ZIP 下载。
+            切割线一次调好，直接复用于高清多页 PDF（单文件发给 AI）、自定义单页
+            PDF、单张切片一键复制与全部切片 ZIP 下载。
           </p>
         </div>
         <div class="card">
           <h2>完全本地 · 7 天自动清理</h2>
           <p>
-            所有截图、切片与 PDF 均在本地浏览器内完成，零服务端上传；本地缓存截图超过 7
-            天自动清理不占空间。
+            所有截图、切片与 PDF 均在浏览器本地完成，零服务端上传；本地缓存截图超过 7
+            天自动清理，不占空间。
           </p>
         </div>
       </div>

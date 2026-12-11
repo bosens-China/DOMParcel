@@ -65,23 +65,23 @@
     <main>
       <p><a href="./index.html">← 返回 DOMParcel 主页</a></p>
       <h1>DOMParcel 隐私政策</h1>
-      <p>最后更新日期：2026-12-10</p>
+      <p>最后更新日期：2026-12-11</p>
 
       <h2>1. 数据收集与传输</h2>
       <p>
-        DOMParcel 是一款 <strong>100% 本地运行</strong> 的 Chrome
+        DOMParcel 是一款 <strong>100% 本地运行</strong>的 Chrome
         扩展程序。我们<strong>不收集、不存储、不出售，也不会向任何远程服务器或第三方上传</strong>你的浏览记录、网页内容、截图图像、剪贴板数据或个人身份信息。
       </p>
 
       <h2>2. 本地数据存储与自动清理</h2>
       <ul>
         <li>
-          <strong>本地截图缓存</strong>：你主动生成的网页长截图仅保存在当前浏览器的扩展本地
-          IndexedDB 中，用于工作台预览、切片与导出；超过 <strong>7 天</strong>
-          的本地记录会自动删除。
+          <strong>本地截图缓存</strong>：你主动生成的网页长图仅保存在当前浏览器的扩展本地 IndexedDB
+          中，用于工作台预览、切片与导出；超过 <strong>7 天</strong>的本地记录会自动删除。
         </li>
         <li>
-          <strong>本地偏好设置</strong>：切片尺寸预设、图片格式与 PDF 页面参数保存在浏览器本地
+          <strong>本地偏好与切片微调</strong>：切片尺寸预设、图片格式、PDF
+          页面参数以及各截图的切割线微调方案保存在浏览器本地
           <code>chrome.storage.local</code> 中，不会同步或上传至外部服务器。
         </li>
       </ul>
@@ -90,8 +90,13 @@
       <ul>
         <li>
           <code>activeTab</code> /
-          <code>scripting</code>：仅在你主动点击扩展图标或快捷键时，在当前活动标签页读取已渲染的
-          HTML 以生成长截图。
+          <code>scripting</code
+          >：仅在你主动点击扩展图标、右键菜单或按下快捷键时，在当前活动标签页读取已渲染的 HTML
+          生成长图，或将你选定的本地长图切片粘贴到当前 AI 对话输入框。
+        </li>
+        <li>
+          <code>contextMenus</code
+          >：用于在网页右键菜单中提供「生成当前网页长图」「粘贴最近长图切片」与「粘贴历史长图切片」快捷入口。
         </li>
         <li>
           <code>host_permissions (&lt;all_urls&gt;)</code
@@ -99,14 +104,16 @@
         </li>
         <li>
           <code>tabs</code> /
-          <code>storage</code>：用于打开本地工作台与设置标签页，以及保存本地偏好与 7 天截图缓存。
+          <code>storage</code
+          >：用于检查当前标签页地址是否支持截图或粘贴、打开或复用工作台与设置页，以及保存本地偏好、切片微调方案与
+          7 天截图缓存。
         </li>
       </ul>
 
       <hr />
 
       <h1>DOMParcel Privacy Policy (English)</h1>
-      <p>Last Updated: December 10, 2026</p>
+      <p>Last Updated: December 11, 2026</p>
 
       <h2>1. Zero Data Collection</h2>
       <p>
@@ -123,8 +130,8 @@
           for editing and export, and are automatically deleted after <strong>7 days</strong>.
         </li>
         <li>
-          User preferences (slice size preset, image format, PDF page dimensions) are stored locally
-          via <code>chrome.storage.local</code>.
+          User preferences (slice size preset, image format, PDF page dimensions) and per-capture
+          slice edit plans are stored locally via <code>chrome.storage.local</code>.
         </li>
       </ul>
 
@@ -132,7 +139,13 @@
       <ul>
         <li>
           <code>activeTab</code> &amp; <code>scripting</code>: Used only when you explicitly trigger
-          a capture to render the current tab's live HTML into a full-page image.
+          a capture or paste action (via the toolbar icon, shortcut, or context menu) to render the
+          current tab's live HTML into a full-page image or insert your local sliced images into the
+          active chat input box.
+        </li>
+        <li>
+          <code>contextMenus</code>: Used to provide right-click shortcuts for capturing the current
+          page and pasting recent or historical sliced screenshots into an input box.
         </li>
         <li>
           <code>host_permissions (&lt;all_urls&gt;)</code>: Used solely during an active
@@ -141,8 +154,9 @@
           tracking or remote data transmission occurs.
         </li>
         <li>
-          <code>tabs</code> &amp; <code>storage</code>: Used to open the local workbench and
-          settings tabs, and persist local preferences and 7-day screenshot cache.
+          <code>tabs</code> &amp; <code>storage</code>: Used to verify whether the active tab URL is
+          supported, open or focus the local workbench and settings tabs, and persist local
+          preferences, per-capture slice plans, and the 7-day screenshot cache.
         </li>
       </ul>
     </main>
