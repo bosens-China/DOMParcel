@@ -5,14 +5,16 @@ import {
   getCapture,
   listCaptureSummaries,
   loadPreferences,
+  loadSlicePlan,
 } from '@/lib/storage';
-import type { CaptureRecord, UserPreferences } from '@/lib/types';
+import type { CaptureRecord, CaptureSlicePlan, UserPreferences } from '@/lib/types';
 
 export interface WorkbenchLoadedData {
   capture: CaptureRecord;
   imageUrl: string;
   sourceImage: HTMLImageElement;
   preferences: UserPreferences;
+  savedPlan?: CaptureSlicePlan;
 }
 
 export interface UseWorkbenchCaptureResult {
@@ -61,7 +63,10 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
         const imageUrl = URL.createObjectURL(targetRecord.imageBlob);
         allocatedUrl = imageUrl;
 
-        const sourceImage = await loadImageFromUrl(imageUrl);
+        const [sourceImage, savedPlan] = await Promise.all([
+          loadImageFromUrl(imageUrl),
+          loadSlicePlan(targetRecord.id).catch(() => undefined),
+        ]);
 
         if (cancelled) {
           URL.revokeObjectURL(imageUrl);
@@ -80,6 +85,7 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
           imageUrl,
           sourceImage,
           preferences,
+          savedPlan,
         });
       } catch (err) {
         if (allocatedUrl) {

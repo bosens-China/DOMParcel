@@ -1,12 +1,14 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE } from './slicing';
-import type { CaptureRecord, CaptureSummary, UserPreferences } from './types';
+import type { CaptureRecord, CaptureSlicePlan, CaptureSummary, UserPreferences } from './types';
 
 const DB_NAME = 'domparcel-db';
 const DB_VERSION = 2;
 const STORE_CAPTURES = 'captures';
 
 export const PREFERENCES_STORAGE_KEY = 'domparcel:preferences:v1';
+export const SLICE_PLANS_STORAGE_KEY = 'domparcel:slice-plans:v1';
+export const MAX_SAVED_SLICE_PLANS = 20;
 export const CAPTURE_RETENTION_DAYS = 7;
 export const CAPTURE_RETENTION_MS = CAPTURE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -82,17 +84,22 @@ export async function pruneExpiredCaptures(now = Date.now()): Promise<number> {
   const cutoff = now - CAPTURE_RETENTION_MS;
   const tx = db.transaction(STORE_CAPTURES, 'readwrite');
   const index = tx.store.index('capturedAt');
-  let removed = 0;
+  const removedIds: string[] = [];
 
   let cursor = await index.openCursor(IDBKeyRange.upperBound(cutoff, true));
   while (cursor) {
+    removedIds.push(cursor.value.id);
     await cursor.delete();
-    removed += 1;
     cursor = await cursor.continue();
   }
 
   await tx.done;
-  return removed;
+
+  if (removedIds.length > 0) {
+    void removeSlicePlans(removedIds).catch(() => undefined);
+  }
+
+  return removedIds.length;
 }
 
 export async function saveCapture(record: CaptureRecord): Promise<void> {
@@ -104,17 +111,50 @@ export async function saveCapture(record: CaptureRecord): Promise<void> {
 export async function getCapture(id: string): Promise<CaptureRecord | undefined> {
   const db = await getDb();
   const record = await db.get(STORE_CAPTURES, id);
-  if (!record) return undefined;
+  if (!record || !(record.imageBlob instanceof Blob)) return undefined;
   if (isCaptureExpired(record.capturedAt)) {
     void db.delete(STORE_CAPTURES, id).catch(() => undefined);
+    void removeSlicePlans([id]).catch(() => undefined);
     return undefined;
   }
   return record;
 }
 
+export async function getLatestCapture(): Promise<CaptureRecord | undefined> {
+  const db = await getDb();
+  const tx = db.transaction(STORE_CAPTURES, 'readonly');
+  const index = tx.store.index('capturedAt');
+
+  let cursor = await index.openCursor(null, 'prev');
+  let latest: CaptureRecord | undefined;
+  let hasExpired = false;
+
+  while (cursor) {
+    const item = cursor.value;
+    if (isCaptureExpired(item.capturedAt)) {
+      hasExpired = true;
+      break;
+    }
+    if (item.imageBlob instanceof Blob) {
+      latest = item;
+      break;
+    }
+    cursor = await cursor.continue();
+  }
+
+  await tx.done;
+
+  if (hasExpired) {
+    void pruneExpiredCaptures().catch(() => undefined);
+  }
+
+  return latest;
+}
+
 export async function clearAllCaptures(): Promise<void> {
   const db = await getDb();
   await db.clear(STORE_CAPTURES);
+  await browser.storage.local.remove(SLICE_PLANS_STORAGE_KEY).catch(() => undefined);
 }
 
 /**
@@ -180,4 +220,99 @@ export function savePreferences(partial: Partial<UserPreferences>): Promise<User
   });
   prefSaveChain = nextTask.catch(() => undefined);
   return nextTask;
+}
+
+const VALID_PRESET_IDS = new Set(['conservative', 'chatgpt', 'gemini', 'original', 'custom']);
+const VALID_IMAGE_FORMATS = new Set(['png', 'jpeg']);
+
+function isFiniteNumberArray(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === 'number' && Number.isFinite(item))
+  );
+}
+
+function isValidSlicePlan(value: unknown): value is CaptureSlicePlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<CaptureSlicePlan>;
+  return (
+    typeof plan.captureId === 'string' &&
+    plan.captureId.length > 0 &&
+    typeof plan.preset === 'string' &&
+    VALID_PRESET_IDS.has(plan.preset) &&
+    typeof plan.customMaxEdge === 'number' &&
+    Number.isFinite(plan.customMaxEdge) &&
+    typeof plan.cropTop === 'number' &&
+    Number.isFinite(plan.cropTop) &&
+    typeof plan.cropBottom === 'number' &&
+    Number.isFinite(plan.cropBottom) &&
+    isFiniteNumberArray(plan.cutPoints) &&
+    isFiniteNumberArray(plan.disabledIndexes) &&
+    typeof plan.imageFormat === 'string' &&
+    VALID_IMAGE_FORMATS.has(plan.imageFormat) &&
+    typeof plan.jpegQuality === 'number' &&
+    Number.isFinite(plan.jpegQuality) &&
+    typeof plan.updatedAt === 'number' &&
+    Number.isFinite(plan.updatedAt)
+  );
+}
+
+let slicePlanSaveChain: Promise<unknown> = Promise.resolve();
+
+function readValidSlicePlanMap(raw: unknown): Record<string, CaptureSlicePlan> {
+  const map: Record<string, CaptureSlicePlan> = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+      if (isValidSlicePlan(entry) && entry.captureId === id) {
+        map[id] = entry;
+      }
+    }
+  }
+  return map;
+}
+
+export function removeSlicePlans(captureIds: readonly string[]): Promise<void> {
+  if (captureIds.length === 0) return Promise.resolve();
+  const idSet = new Set(captureIds);
+  const nextTask = slicePlanSaveChain.then(async () => {
+    const result = await browser.storage.local.get(SLICE_PLANS_STORAGE_KEY);
+    const map = readValidSlicePlanMap(result[SLICE_PLANS_STORAGE_KEY]);
+    let changed = false;
+    for (const id of idSet) {
+      if (id in map) {
+        delete map[id];
+        changed = true;
+      }
+    }
+    if (changed) {
+      await browser.storage.local.set({ [SLICE_PLANS_STORAGE_KEY]: map });
+    }
+  });
+  slicePlanSaveChain = nextTask.catch(() => undefined);
+  return nextTask;
+}
+
+export function saveSlicePlan(plan: CaptureSlicePlan): Promise<void> {
+  const nextTask = slicePlanSaveChain.then(async () => {
+    const result = await browser.storage.local.get(SLICE_PLANS_STORAGE_KEY);
+    const map = readValidSlicePlanMap(result[SLICE_PLANS_STORAGE_KEY]);
+
+    map[plan.captureId] = plan;
+
+    const sortedEntries = Object.entries(map)
+      .sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0))
+      .slice(0, MAX_SAVED_SLICE_PLANS);
+
+    await browser.storage.local.set({
+      [SLICE_PLANS_STORAGE_KEY]: Object.fromEntries(sortedEntries),
+    });
+  });
+
+  slicePlanSaveChain = nextTask.catch(() => undefined);
+  return nextTask;
+}
+
+export async function loadSlicePlan(captureId: string): Promise<CaptureSlicePlan | undefined> {
+  const result = await browser.storage.local.get(SLICE_PLANS_STORAGE_KEY);
+  const map = readValidSlicePlanMap(result[SLICE_PLANS_STORAGE_KEY]);
+  return map[captureId];
 }

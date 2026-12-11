@@ -6,6 +6,19 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type SettingsTabId = 'general' | 'about';
 
+export interface CaptureSlicePlan {
+  captureId: string;
+  preset: SlicePresetId;
+  customMaxEdge: number;
+  cropTop: number;
+  cropBottom: number;
+  cutPoints: number[];
+  disabledIndexes: number[];
+  imageFormat: ImageExportFormat;
+  jpegQuality: number;
+  updatedAt: number;
+}
+
 export interface CaptureRecord {
   id: string;
   url: string;
@@ -61,6 +74,7 @@ export type RuntimeRequest =
   | { type: 'OPEN_WORKBENCH'; captureId: string }
   | { type: 'OPEN_SETTINGS'; tab?: SettingsTabId }
   | { type: 'PROXY_FETCH_ASSET'; url: string }
+  | { type: 'REFRESH_CONTEXT_MENUS' }
   | { type: 'REPORT_CAPTURE_PROGRESS'; message: string };
 
 export type RuntimeResponse =

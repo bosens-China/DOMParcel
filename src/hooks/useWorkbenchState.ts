@@ -10,35 +10,79 @@ import {
   normalizeCutPoints,
   resolveMaxEdge,
 } from '@/lib/slicing';
-import { savePreferences } from '@/lib/storage';
+import { savePreferences, saveSlicePlan } from '@/lib/storage';
 import type { ImageExportFormat, SlicePresetId } from '@/lib/types';
 
 export function useWorkbenchState(data: WorkbenchLoadedData) {
-  const { capture, preferences } = data;
+  const { capture, preferences, savedPlan } = data;
+  const matchedPlan = savedPlan && savedPlan.captureId === capture.id ? savedPlan : undefined;
 
-  const [preset, setPreset] = useState<SlicePresetId>(preferences.defaultPreset);
-  const [customMaxEdge, setCustomMaxEdge] = useState(preferences.customMaxEdge);
-  const [imageFormat, setImageFormat] = useState<ImageExportFormat>(preferences.imageFormat);
+  const initialPreset = matchedPlan?.preset ?? preferences.defaultPreset;
+  const initialCustomMaxEdge = matchedPlan?.customMaxEdge ?? preferences.customMaxEdge;
+  const initialBounds = matchedPlan
+    ? clampCropBounds(capture.pixelHeight, matchedPlan.cropTop, matchedPlan.cropBottom)
+    : { cropTop: 0, cropBottom: capture.pixelHeight };
+
+  const [preset, setPreset] = useState<SlicePresetId>(initialPreset);
+  const [customMaxEdge, setCustomMaxEdge] = useState(initialCustomMaxEdge);
+  const [imageFormat, setImageFormat] = useState<ImageExportFormat>(
+    matchedPlan?.imageFormat ?? preferences.imageFormat,
+  );
   const [pdfPageWidthPt, setPdfPageWidthPt] = useState(preferences.pdfPageWidthPt);
   const [pdfMarginPt, setPdfMarginPt] = useState(preferences.pdfMarginPt);
 
-  const [cropTop, setCropTop] = useState(0);
-  const [cropBottom, setCropBottom] = useState(capture.pixelHeight);
+  const [cropTop, setCropTop] = useState(initialBounds.cropTop);
+  const [cropBottom, setCropBottom] = useState(initialBounds.cropBottom);
   const [cutPoints, setCutPoints] = useState<number[]>(() =>
-    computeAutoCutPoints(
-      capture.pixelWidth,
-      0,
-      capture.pixelHeight,
-      resolveMaxEdge(preferences.defaultPreset, preferences.customMaxEdge),
-    ),
+    matchedPlan
+      ? normalizeCutPoints(matchedPlan.cutPoints, initialBounds.cropTop, initialBounds.cropBottom)
+      : computeAutoCutPoints(
+          capture.pixelWidth,
+          initialBounds.cropTop,
+          initialBounds.cropBottom,
+          resolveMaxEdge(initialPreset, initialCustomMaxEdge),
+        ),
   );
-  const [disabledIndexes, setDisabledIndexes] = useState<Set<number>>(() => new Set());
+  const [disabledIndexes, setDisabledIndexes] = useState<Set<number>>(
+    () => new Set(matchedPlan?.disabledIndexes ?? []),
+  );
   const [activeSliceIndex, setActiveSliceIndex] = useState<number | null>(0);
   const [revision, setRevision] = useState(0);
+  const [hasUserEditedPlan, setHasUserEditedPlan] = useState(false);
 
   useEffect(() => {
     document.title = `DOMParcel · ${capture.title}`;
   }, [capture.title]);
+
+  useEffect(() => {
+    if (!hasUserEditedPlan) return;
+    const timer = window.setTimeout(() => {
+      void saveSlicePlan({
+        captureId: capture.id,
+        preset,
+        customMaxEdge,
+        cropTop,
+        cropBottom,
+        cutPoints,
+        disabledIndexes: [...disabledIndexes],
+        imageFormat,
+        jpegQuality: preferences.jpegQuality,
+        updatedAt: Date.now(),
+      }).catch(() => undefined);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [
+    hasUserEditedPlan,
+    capture.id,
+    preset,
+    customMaxEdge,
+    cropTop,
+    cropBottom,
+    cutPoints,
+    disabledIndexes,
+    imageFormat,
+    preferences.jpegQuality,
+  ]);
 
   const resolvedMaxEdge = resolveMaxEdge(preset, customMaxEdge);
 
@@ -58,6 +102,7 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
   }
 
   function bumpRevision() {
+    setHasUserEditedPlan(true);
     setRevision((v) => v + 1);
   }
 
@@ -123,6 +168,7 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
   }
 
   function toggleSliceEnabled(sliceIndex: number) {
+    setHasUserEditedPlan(true);
     setDisabledIndexes((prev) => {
       const next = new Set(prev);
       if (next.has(sliceIndex)) {
@@ -135,6 +181,7 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
   }
 
   function changeImageFormat(format: ImageExportFormat) {
+    setHasUserEditedPlan(true);
     setImageFormat(format);
     persistPref({ imageFormat: format });
   }

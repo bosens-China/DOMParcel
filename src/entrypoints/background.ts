@@ -1,4 +1,12 @@
 import {
+  CONTEXT_MENU_CAPTURE_ID,
+  CONTEXT_MENU_PASTE_LATEST_ID,
+  notifyTabToast,
+  parseHistoryMenuCaptureId,
+  pasteCaptureSlicesToTab,
+  refreshContextMenus,
+} from '@/lib/background-paste';
+import {
   assertCapturableUrl,
   base64ToBytes,
   bytesToBase64,
@@ -103,12 +111,18 @@ async function handleProxyFetch(url: string): Promise<ProxyFetchResponse> {
   }
 }
 
-async function runCaptureForActiveTab(): Promise<string> {
+async function runCaptureForActiveTab(explicitTab?: {
+  id?: number;
+  url?: string;
+}): Promise<string> {
   if (isCapturing) {
     throw new Error('正在生成长截图，请稍候片刻...');
   }
 
-  const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
+  const activeTab =
+    explicitTab && typeof explicitTab.id === 'number'
+      ? explicitTab
+      : (await browser.tabs.query({ active: true, currentWindow: true }))[0];
   if (!activeTab || typeof activeTab.id !== 'number') {
     throw new Error('未检测到当前活动标签页。');
   }
@@ -159,12 +173,40 @@ function isValidUploadMeta(value: unknown): value is UploadMeta {
 }
 
 export default defineBackground(() => {
-  browser.runtime.onStartup.addListener(() => {
-    void pruneExpiredCaptures().catch(() => undefined);
-  });
+  const syncMenusAfterPrune = () => {
+    void pruneExpiredCaptures()
+      .catch(() => 0)
+      .finally(() => {
+        void refreshContextMenus();
+      });
+  };
 
-  browser.runtime.onInstalled.addListener(() => {
-    void pruneExpiredCaptures().catch(() => undefined);
+  browser.runtime.onStartup.addListener(syncMenusAfterPrune);
+  browser.runtime.onInstalled.addListener(syncMenusAfterPrune);
+
+  browser.contextMenus.onClicked.addListener((info, tab) => {
+    const targetUrl = tab?.url ?? info.pageUrl;
+
+    if (info.menuItemId === CONTEXT_MENU_CAPTURE_ID) {
+      void runCaptureForActiveTab(tab ? { id: tab.id, url: targetUrl } : undefined).catch((err) => {
+        const message = err instanceof Error ? err.message : '生成长截图失败，请重试。';
+        if (typeof tab?.id === 'number') {
+          void notifyTabToast(tab.id, message, 'error', 4200);
+        }
+        console.error('[DOMParcel] Context menu capture failed:', err);
+      });
+      return;
+    }
+
+    if (info.menuItemId === CONTEXT_MENU_PASTE_LATEST_ID) {
+      void pasteCaptureSlicesToTab(tab?.id, targetUrl);
+      return;
+    }
+
+    const historyCaptureId = parseHistoryMenuCaptureId(info.menuItemId);
+    if (historyCaptureId) {
+      void pasteCaptureSlicesToTab(tab?.id, targetUrl, historyCaptureId);
+    }
   });
 
   browser.commands.onCommand.addListener((command) => {
@@ -180,6 +222,7 @@ export default defineBackground(() => {
 
     let meta: UploadMeta | null = null;
     let disconnected = false;
+    let aborted = false;
     const packets: Uint8Array<ArrayBuffer>[] = [];
 
     const safePost = (payload: Record<string, unknown>) => {
@@ -191,18 +234,27 @@ export default defineBackground(() => {
       }
     };
 
+    const failUpload = (error: string) => {
+      aborted = true;
+      meta = null;
+      packets.length = 0;
+      safePost({ ok: false, error });
+    };
+
     port.onDisconnect.addListener(() => {
       disconnected = true;
+      aborted = true;
       packets.length = 0;
     });
 
     port.onMessage.addListener((raw: unknown) => {
+      if (aborted) return;
       if (!raw || typeof raw !== 'object' || !('kind' in raw)) return;
       const msg = raw as Record<string, unknown>;
 
       if (msg.kind === 'start') {
         if (!isValidUploadMeta(msg.meta)) {
-          safePost({ ok: false, error: '截图元数据格式无效。' });
+          failUpload('截图元数据格式无效。');
           return;
         }
         meta = msg.meta;
@@ -212,22 +264,23 @@ export default defineBackground(() => {
 
       if (msg.kind === 'packet') {
         if (typeof msg.base64 !== 'string') {
-          safePost({ ok: false, error: '截图数据包格式无效。' });
+          failUpload('截图数据包格式无效。');
           return;
         }
         try {
           packets.push(base64ToBytes(msg.base64));
         } catch {
-          safePost({ ok: false, error: '截图数据包解码失败。' });
+          failUpload('截图数据包解码失败。');
         }
         return;
       }
 
       if (msg.kind === 'end') {
         if (!meta) {
-          safePost({ ok: false, error: '缺少截图元数据。' });
+          failUpload('缺少截图元数据。');
           return;
         }
+        aborted = true;
         const captureId = crypto.randomUUID();
         const imageBlob = new Blob(packets, { type: 'image/png' });
         packets.length = 0;
@@ -248,8 +301,7 @@ export default defineBackground(() => {
           warnings: meta.warnings,
         })
           .then(async () => {
-            // 在上传落盘后直接打开工作台，即使 MV3 Service Worker 中途重启也不会漏开标签页
-            await openWorkbenchTab(captureId);
+            await Promise.allSettled([refreshContextMenus(), openWorkbenchTab(captureId)]);
             safePost({ ok: true, captureId });
           })
           .catch((error) => {
@@ -289,6 +341,13 @@ export default defineBackground(() => {
 
       if (req.type === 'PROXY_FETCH_ASSET' && typeof req.url === 'string') {
         void handleProxyFetch(req.url).then((res) => sendResponse(res));
+        return true;
+      }
+
+      if (req.type === 'REFRESH_CONTEXT_MENUS') {
+        void refreshContextMenus()
+          .then(() => sendResponse({ ok: true }))
+          .catch(() => sendResponse({ ok: false, error: '刷新右键菜单失败。' }));
         return true;
       }
 

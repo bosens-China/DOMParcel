@@ -246,7 +246,7 @@ export function App() {
       <Card className="mb-3">
         <CardContent className="p-3">
           <p className="mb-2.5 text-xs text-muted-foreground">
-            手动滑完网页加载图片后，一键从 HTML 生成长图。
+            先手动滑完网页加载图片，再一键从 HTML 生成长图。
           </p>
 
           <div className="flex items-center gap-2">

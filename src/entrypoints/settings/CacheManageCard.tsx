@@ -52,6 +52,7 @@ export function CacheManageCard() {
     clearingActions.setTrue();
     try {
       await clearAllCaptures();
+      await browser.runtime.sendMessage({ type: 'REFRESH_CONTEXT_MENUS' }).catch(() => undefined);
       setCaptures([]);
       confirmActions.setFalse();
       toast.success('已清空所有本地截图缓存');
