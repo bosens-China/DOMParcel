@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/bosens-China/DOMParcel/compare/v0.1.1...v0.1.2) (2026-12-11)
+
+
+### Features
+
+* tile long-page captures and add WebP export ([095d332](https://github.com/bosens-China/DOMParcel/commit/095d332a26c67df5ac8c4c27260c7f0cbe474fa9))
+
 ## [0.1.1](https://github.com/bosens-China/DOMParcel/compare/v0.1.0...v0.1.1) (2026-12-11)
 
 
