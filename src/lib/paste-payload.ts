@@ -97,9 +97,13 @@ function createTileBitmapLeasePool(
   }
 
   const bitmapTasks = new Map<number, Promise<ImageBitmap>>();
+  let closed = false;
 
   return {
     acquire(tileIndex: number): Promise<ImageBitmap> {
+      if (closed) {
+        return Promise.reject(new Error('切片位图缓存池已关闭。'));
+      }
       const existing = bitmapTasks.get(tileIndex);
       if (existing) return existing;
 
@@ -114,6 +118,7 @@ function createTileBitmapLeasePool(
     },
 
     release(tileIndex: number): void {
+      if (closed) return;
       const left = (remainingRefs.get(tileIndex) ?? 1) - 1;
       if (left > 0) {
         remainingRefs.set(tileIndex, left);
@@ -132,6 +137,7 @@ function createTileBitmapLeasePool(
     },
 
     async closeAll(): Promise<void> {
+      closed = true;
       const pending = [...bitmapTasks.values()];
       bitmapTasks.clear();
       remainingRefs.clear();
@@ -201,7 +207,7 @@ async function renderPlannedSliceInServiceWorker(
     });
     const bytes = new Uint8Array(await blob.arrayBuffer());
 
-    return { bytes, mimeType: formatMeta.mimeType };
+    return { bytes, mimeType: blob.type || formatMeta.mimeType };
   } finally {
     // 主动释放 OffscreenCanvas 像素缓冲，避免超长图连续切片触发 Service Worker 内存峰值
     canvas.width = 0;

@@ -6,24 +6,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('rejects a job when its worker crashes during preparation and releases the prepared bitmap', async () => {
+it('rejects a job when its worker crashes during preparation and drains queued jobs without respawning', async () => {
   vi.useFakeTimers();
+  let spawnCount = 0;
   const worker = {
     onerror: (_event: { message: string }) => {},
     postMessage: vi.fn(),
     terminate: vi.fn(),
   };
   vi.stubGlobal('Worker', function () {
+    spawnCount += 1;
     return worker;
   });
   vi.stubGlobal('OffscreenCanvas', class {});
   vi.stubGlobal('createImageBitmap', vi.fn());
+  vi.stubGlobal('navigator', { hardwareConcurrency: 1 });
 
   const { promise, resolve } = Promise.withResolvers<PreparedWorkerSlice>();
-  const result = encodeSliceWithWorkerPool(() => promise, 'png', 0.92);
-  const rejection = expect(result).rejects.toThrow('WORKER_UNAVAILABLE');
+  const first = encodeSliceWithWorkerPool(() => promise, 'png', 0.92);
+  const second = encodeSliceWithWorkerPool(() => promise, 'png', 0.92);
+  const firstReject = expect(first).rejects.toThrow('WORKER_UNAVAILABLE');
+  const secondReject = expect(second).rejects.toThrow('WORKER_UNAVAILABLE');
   worker.onerror({ message: 'Worker module failed to load' });
-  await rejection;
+  await Promise.all([firstReject, secondReject]);
 
   const close = vi.fn();
   resolve({
@@ -33,6 +38,7 @@ it('rejects a job when its worker crashes during preparation and releases the pr
   });
   await promise;
 
+  expect(spawnCount).toBe(1);
   expect(worker.terminate).toHaveBeenCalledOnce();
   expect(worker.postMessage).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();

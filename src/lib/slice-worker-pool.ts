@@ -168,6 +168,7 @@ function createWorkerSlot(): PooledWorkerSlot | null {
 }
 
 function acquireIdleSlot(): PooledWorkerSlot | null {
+  if (workerPoolUnsupported) return null;
   const existing = pool.find((slot) => !slot.busy);
   if (existing) return existing;
   if (pool.length < resolvePoolLimit()) {

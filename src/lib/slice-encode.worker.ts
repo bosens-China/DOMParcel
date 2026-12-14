@@ -85,7 +85,7 @@ workerScope.onmessage = (event: MessageEvent<WorkerEncodeRequest>) => {
           taskId,
           ok: true,
           buffer,
-          mimeType: formatMeta.mimeType,
+          mimeType: blob.type || formatMeta.mimeType,
           width: outputWidth,
           height: outputHeight,
         },

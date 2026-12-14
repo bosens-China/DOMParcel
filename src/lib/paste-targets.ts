@@ -254,18 +254,28 @@ export function resolveCompatiblePasteFormat(
 
   const count = Math.max(1, Math.floor(sliceCount));
   const anchor = findTargetEditableElement(doc);
-  const candidates = IMAGE_FORMAT_OPTIONS.map(({ id, extension, mimeType }) => ({
-    id,
-    files: Array.from({ length: count }, (_, idx) => ({
-      name: `slice-${idx + 1}.${extension}`,
-      type: mimeType,
-    })),
-  }));
+  const buildCandidates = (sampleCount: number) =>
+    IMAGE_FORMAT_OPTIONS.map(({ id, extension, mimeType }) => ({
+      id,
+      files: Array.from({ length: sampleCount }, (_, idx) => ({
+        name: `slice-${idx + 1}.${extension}`,
+        type: mimeType,
+      })),
+    }));
+
+  const multiCandidates = buildCandidates(count);
+  const singleCandidates = count > 1 ? buildCandidates(1) : null;
 
   for (const group of fileInputGroups(doc, anchor, true)) {
     const inputs = [...group].filter((input) => !isUnrelatedFileInput(input, anchor));
-    for (const { id, files } of candidates) {
+    for (const { id, files } of multiCandidates) {
       if (inputs.some((input) => isFileInputCompatible(input, files))) return id;
+    }
+    // 某些站点多图走拖放/粘贴，但页面内单文件上传框仍能反映后端 accept 限制（如仅允许 PNG/JPG）
+    if (singleCandidates) {
+      for (const { id, files } of singleCandidates) {
+        if (inputs.some((input) => isFileInputCompatible(input, files))) return id;
+      }
     }
   }
 

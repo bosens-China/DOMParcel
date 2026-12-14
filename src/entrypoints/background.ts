@@ -22,6 +22,7 @@ const MAX_PROXY_ASSET_BYTES = 20 * 1024 * 1024;
 
 let activeProgress: CaptureProgress = { status: 'idle' };
 let isCapturing = false;
+let activeCaptureTabId: number | null = null;
 
 async function openWorkbenchTab(captureId: string): Promise<void> {
   const url = browser.runtime.getURL(`/workbench.html?id=${encodeURIComponent(captureId)}`);
@@ -76,9 +77,37 @@ async function handleProxyFetch(url: string): Promise<ProxyFetchResponse> {
       return { ok: false, error: '单个资源体积超过 20 MB 限制' };
     }
 
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_PROXY_ASSET_BYTES) {
-      return { ok: false, error: '单个资源体积超过 20 MB 限制' };
+    let bytes: Uint8Array;
+    if (response.body) {
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_PROXY_ASSET_BYTES) {
+            await reader.cancel().catch(() => undefined);
+            return { ok: false, error: '单个资源体积超过 20 MB 限制' };
+          }
+          chunks.push(value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      bytes = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    } else {
+      bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > MAX_PROXY_ASSET_BYTES) {
+        return { ok: false, error: '单个资源体积超过 20 MB 限制' };
+      }
     }
 
     const mimeType = response.headers.get('content-type') || 'application/octet-stream';
@@ -115,6 +144,7 @@ async function runCaptureForActiveTab(explicitTab?: {
   assertCapturableUrl(activeTab.url);
 
   isCapturing = true;
+  activeCaptureTabId = activeTab.id;
   activeProgress = { status: 'capturing', message: '正在准备 HTML 渲染引擎...' };
 
   try {
@@ -139,6 +169,7 @@ async function runCaptureForActiveTab(explicitTab?: {
     throw new Error(message);
   } finally {
     isCapturing = false;
+    activeCaptureTabId = null;
   }
 }
 
@@ -193,8 +224,17 @@ export default defineBackground(() => {
         activeProgress = { status: 'saving', message: '正在保存到本地工作台...' };
       },
       onSaveCapture: async (record) => {
-        await saveCapture(record);
-        await Promise.allSettled([refreshContextMenus(), openWorkbenchTab(record.id)]);
+        try {
+          await saveCapture(record);
+          activeProgress = { status: 'done', message: '长截图已生成' };
+          await Promise.allSettled([refreshContextMenus(), openWorkbenchTab(record.id)]);
+        } catch (error) {
+          activeProgress = {
+            status: 'error',
+            message: error instanceof Error ? error.message : '保存长截图失败，请重试。',
+          };
+          throw error;
+        }
       },
     });
   });
@@ -202,7 +242,7 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener(
     (
       message: unknown,
-      _sender,
+      sender,
       sendResponse: (response: RuntimeResponse | ProxyFetchResponse) => void,
     ): true | undefined => {
       if (!message || typeof message !== 'object' || !('type' in message)) {
@@ -225,6 +265,10 @@ export default defineBackground(() => {
       }
 
       if (req.type === 'PROXY_FETCH_ASSET' && typeof req.url === 'string') {
+        if (!isCapturing || sender.tab?.id !== activeCaptureTabId) {
+          sendResponse({ ok: false, error: '仅允许在当前活动截图任务中代理拉取资源' });
+          return undefined;
+        }
         void handleProxyFetch(req.url).then((res) => sendResponse(res));
         return true;
       }

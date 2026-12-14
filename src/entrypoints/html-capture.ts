@@ -54,9 +54,11 @@ async function encodeTileCanvas(
   canvas: HTMLCanvasElement,
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string }> {
   try {
-    let blob = await canvasToBlob(canvas, 'image/webp', CAPTURE_TILE_WEBP_QUALITY);
+    let attemptedMime = 'image/webp';
+    let blob = await canvasToBlob(canvas, attemptedMime, CAPTURE_TILE_WEBP_QUALITY);
     if (!blob || blob.size === 0) {
-      blob = await canvasToBlob(canvas, 'image/png');
+      attemptedMime = 'image/png';
+      blob = await canvasToBlob(canvas, attemptedMime);
     }
     if (!blob || blob.size === 0) {
       throw new Error('长图条带编码失败，请重试。');
@@ -64,7 +66,7 @@ async function encodeTileCanvas(
     const buffer = await blob.arrayBuffer();
     return {
       bytes: new Uint8Array(buffer),
-      mimeType: blob.type || 'image/webp',
+      mimeType: blob.type || attemptedMime,
     };
   } finally {
     // 编码完立即归零释放画布像素缓冲，防止超长网页累积占用显存与内存
@@ -107,9 +109,11 @@ async function runHtmlLongScreenshot(): Promise<string> {
     Math.ceil((window.scrollY || 0) + viewportHeight),
     1,
   );
+  // currentCSSZoom 已累积所有祖先缩放，直接取 body（回退 html），避免重复相乘
   const rootZoom =
-    ((docEl as Element & { currentCSSZoom?: number }).currentCSSZoom || 1) *
-    ((body as (HTMLElement & { currentCSSZoom?: number }) | null)?.currentCSSZoom || 1);
+    (body as (HTMLElement & { currentCSSZoom?: number }) | null)?.currentCSSZoom ??
+    (docEl as Element & { currentCSSZoom?: number }).currentCSSZoom ??
+    1;
   const scale = resolveCaptureScale(cssWidth, window.devicePixelRatio || 1);
   const backgroundColor = resolvePageBackgroundColor();
 

@@ -65,10 +65,19 @@ let dbPromise: Promise<IDBPDatabase<DomParcelDbSchema>> | null = null;
 function getDb(): Promise<IDBPDatabase<DomParcelDbSchema>> {
   if (!dbPromise) {
     dbPromise = openDB<DomParcelDbSchema>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        if (db.objectStoreNames.contains(STORE_CAPTURES)) return;
-        const store = db.createObjectStore(STORE_CAPTURES, { keyPath: 'id' });
-        store.createIndex('capturedAt', 'capturedAt', { unique: false });
+      upgrade(db, oldVersion) {
+        // v3 起切换为分块 tiles 结构，不保留 v2 旧单图缓存，升级时直接重建避免残留无效大图
+        if (oldVersion < 3 && db.objectStoreNames.contains(STORE_CAPTURES)) {
+          db.deleteObjectStore(STORE_CAPTURES);
+        }
+        if (!db.objectStoreNames.contains(STORE_CAPTURES)) {
+          const store = db.createObjectStore(STORE_CAPTURES, { keyPath: 'id' });
+          store.createIndex('capturedAt', 'capturedAt', { unique: false });
+        }
+      },
+      blocking(_currentVersion, _blockedVersion, event) {
+        (event.target as IDBDatabase | null)?.close();
+        dbPromise = null;
       },
       terminated() {
         dbPromise = null;
@@ -99,7 +108,7 @@ export async function pruneExpiredCaptures(now = Date.now()): Promise<number> {
   await tx.done;
 
   if (removedIds.length > 0) {
-    void removeSlicePlans(removedIds).catch(() => undefined);
+    await removeSlicePlans(removedIds).catch(() => undefined);
   }
 
   return removedIds.length;
@@ -119,9 +128,14 @@ function hasValidCaptureTiles(record: CaptureRecord): boolean {
     tiles.every(
       (tile) =>
         tile?.blob instanceof Blob &&
+        tile.blob.size > 0 &&
+        typeof tile.yOffset === 'number' &&
+        Number.isFinite(tile.yOffset) &&
         typeof tile.width === 'number' &&
+        Number.isFinite(tile.width) &&
         tile.width > 0 &&
         typeof tile.height === 'number' &&
+        Number.isFinite(tile.height) &&
         tile.height > 0,
     )
   );

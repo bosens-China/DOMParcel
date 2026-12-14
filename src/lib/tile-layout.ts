@@ -195,6 +195,7 @@ export async function runWithConcurrency<T, R>(
   const results = new Array<R>(items.length);
   let nextIndex = 0;
   let failed = false;
+  let firstError: unknown = null;
 
   async function consume(): Promise<void> {
     while (!failed) {
@@ -206,13 +207,20 @@ export async function runWithConcurrency<T, R>(
       try {
         results[current] = await worker(items[current]!, current);
       } catch (error) {
-        failed = true;
-        throw error;
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+        return;
       }
     }
   }
 
+  // 等待全部在途并发分支落地后再抛出首个异常，避免外层 finally 过早释放共享资源
   const runners = Array.from({ length: limit }, () => consume());
-  await Promise.all(runners);
+  await Promise.allSettled(runners);
+  if (failed) {
+    throw firstError;
+  }
   return results;
 }

@@ -36,25 +36,41 @@ it('exports scanlines from every tile at their original dimensions', async () =>
     url: '',
   }));
   const blob = await renderFullPng(tiles);
-  const bytes = Buffer.from(await blob.arrayBuffer());
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   expect(blob.type).toBe('image/png');
   expect(readPngDimensions(bytes)).toEqual({ width: 2, height: 2 * height });
 
-  const compressed: Buffer[] = [];
+  const compressed: Uint8Array[] = [];
   for (let offset = 8; offset < bytes.length;) {
-    const size = bytes.readUInt32BE(offset);
+    const size = view.getUint32(offset, false);
     const dataStart = offset + 8;
-    if (bytes.toString('ascii', offset + 4, dataStart) === 'IDAT') {
+    const chunkType = String.fromCharCode(
+      bytes[offset + 4]!,
+      bytes[offset + 5]!,
+      bytes[offset + 6]!,
+      bytes[offset + 7]!,
+    );
+    if (chunkType === 'IDAT') {
       compressed.push(bytes.subarray(dataStart, dataStart + size));
     }
     offset = dataStart + size + 4;
   }
-  const scanlines = inflateSync(Buffer.concat(compressed));
+  const totalCompressed = compressed.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const joinedCompressed = new Uint8Array(totalCompressed);
+  let writeOffset = 0;
+  for (const chunk of compressed) {
+    joinedCompressed.set(chunk, writeOffset);
+    writeOffset += chunk.byteLength;
+  }
+  const scanlines = new Uint8Array(inflateSync(joinedCompressed));
   const rowLength = 9; // 滤波字节与两个 RGBA 像素
   expect(scanlines).toHaveLength(2 * height * rowLength);
-  expect(scanlines.subarray(0, rowLength)).toEqual(Buffer.of(0, ...Array<number>(8).fill(21)));
+  expect(scanlines.subarray(0, rowLength)).toEqual(
+    new Uint8Array([0, ...Array<number>(8).fill(21)]),
+  );
   expect(scanlines.subarray(height * rowLength, (height + 1) * rowLength)).toEqual(
-    Buffer.of(0, ...Array<number>(8).fill(147)),
+    new Uint8Array([0, ...Array<number>(8).fill(147)]),
   );
   expect(canvas.width).toBe(0);
   expect(canvas.height).toBe(0);

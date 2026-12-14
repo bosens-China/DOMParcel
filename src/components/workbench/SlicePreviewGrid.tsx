@@ -26,9 +26,12 @@ function SliceThumbnail({ tiles, pixelWidth, pixelHeight, slice }: SliceThumbnai
     if (!canvas) return;
 
     const previewWidth = Math.min(480, Math.max(1, pixelWidth));
-    const maxEdge = Math.max(
-      previewWidth,
-      Math.round(slice.sourceHeight * (previewWidth / Math.max(1, pixelWidth))),
+    const maxEdge = Math.min(
+      1440,
+      Math.max(
+        previewWidth,
+        Math.round(slice.sourceHeight * (previewWidth / Math.max(1, pixelWidth))),
+      ),
     );
     const plan = planTileSliceDraws(
       tiles,
@@ -46,6 +49,11 @@ function SliceThumbnail({ tiles, pixelWidth, pixelHeight, slice }: SliceThumbnai
     if (!ctx) return;
 
     drawPlannedSegmentsToContext(ctx, tiles, plan);
+
+    return () => {
+      canvas.width = 0;
+      canvas.height = 0;
+    };
   }, [tiles, pixelWidth, pixelHeight, slice.yStart, slice.yEnd, slice.sourceHeight]);
 
   return (

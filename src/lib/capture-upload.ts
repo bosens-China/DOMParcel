@@ -44,22 +44,21 @@ export interface CaptureUploadHandlers {
   timeoutMs?: number;
 }
 
+function isPositiveFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 export function isValidUploadMeta(value: unknown): value is CaptureUploadMeta {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   return (
     typeof v.url === 'string' &&
     typeof v.title === 'string' &&
-    typeof v.cssWidth === 'number' &&
-    v.cssWidth > 0 &&
-    typeof v.cssHeight === 'number' &&
-    v.cssHeight > 0 &&
-    typeof v.scale === 'number' &&
-    v.scale > 0 &&
-    typeof v.pixelWidth === 'number' &&
-    v.pixelWidth > 0 &&
-    typeof v.pixelHeight === 'number' &&
-    v.pixelHeight > 0 &&
+    isPositiveFinite(v.cssWidth) &&
+    isPositiveFinite(v.cssHeight) &&
+    isPositiveFinite(v.scale) &&
+    isPositiveFinite(v.pixelWidth) &&
+    isPositiveFinite(v.pixelHeight) &&
     typeof v.tileCount === 'number' &&
     Number.isInteger(v.tileCount) &&
     v.tileCount > 0 &&
@@ -68,7 +67,8 @@ export function isValidUploadMeta(value: unknown): value is CaptureUploadMeta {
         Number.isInteger(v.suggestedCropBottom) &&
         v.suggestedCropBottom > 0 &&
         v.suggestedCropBottom < v.pixelHeight)) &&
-    Array.isArray(v.warnings)
+    Array.isArray(v.warnings) &&
+    v.warnings.every((item) => typeof item === 'string')
   );
 }
 
@@ -79,11 +79,10 @@ function isValidTileHeader(value: Record<string, unknown>): ActiveTileHeader | n
     !Number.isInteger(index) ||
     index < 0 ||
     typeof yOffset !== 'number' ||
+    !Number.isFinite(yOffset) ||
     yOffset < 0 ||
-    typeof width !== 'number' ||
-    width <= 0 ||
-    typeof height !== 'number' ||
-    height <= 0 ||
+    !isPositiveFinite(width) ||
+    !isPositiveFinite(height) ||
     typeof mimeType !== 'string' ||
     !mimeType.startsWith('image/')
   ) {
@@ -215,6 +214,10 @@ export function handleCaptureUploadPort(
         return;
       }
       const blob = new Blob(tileChunks, { type: activeTile.mimeType });
+      if (blob.size === 0) {
+        failUpload('长图条带数据为空，请重试。');
+        return;
+      }
       tiles.push({
         index: activeTile.index,
         yOffset: activeTile.yOffset,

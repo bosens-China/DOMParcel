@@ -82,6 +82,7 @@ describe('tile-layout', () => {
     expect(output).toEqual(['item-0', 'item-1', 'item-2', 'item-3', 'item-4']);
 
     let startedCount = 0;
+    let firstSettled = false;
     await expect(
       runWithConcurrency([1, 2, 3, 4, 5], 2, async (val) => {
         startedCount += 1;
@@ -89,9 +90,13 @@ describe('tile-layout', () => {
           throw new Error('boom');
         }
         await new Promise((resolve) => setTimeout(resolve, 30));
+        if (val === 1) {
+          firstSettled = true;
+        }
         return val;
       }),
     ).rejects.toThrow('boom');
+    expect(firstSettled).toBe(true);
     expect(startedCount).toBeLessThan(5);
   });
 
