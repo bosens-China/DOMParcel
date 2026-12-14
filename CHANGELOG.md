@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/bosens-China/DOMParcel/compare/v0.1.2...v0.1.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* harden tiled capture, storage upgrade, worker fallback, and WebP paste ([1e56f82](https://github.com/bosens-China/DOMParcel/commit/1e56f8237f5b913f5878fdfa46f08809840a43ce))
+
 ## [0.1.2](https://github.com/bosens-China/DOMParcel/compare/v0.1.1...v0.1.2) (2026-12-11)
 
 
