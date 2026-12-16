@@ -145,7 +145,7 @@ function tryPasteInjection(target: HTMLElement | null, files: readonly File[]): 
 }
 
 /**
- * 将多张切片图片一次性注入当前页面：
+ * 将多张切片图片或 PDF 文件一次性粘贴到当前页面：
  * 1. 先对主输入框尝试多文件拖放；
  * 2. 未接管时依次尝试同输入区 <input type="file"> 与聚焦框模拟粘贴；
  * 3. 最后才回退到全页非导航/非无关弹窗的兼容 <input type="file">。
@@ -155,7 +155,7 @@ export async function injectFilesIntoPage(
   files: readonly File[],
 ): Promise<InjectFilesResult> {
   if (files.length === 0) {
-    return { ok: false, error: '没有可粘贴的切片图片。' };
+    return { ok: false, error: '没有可粘贴的文件。' };
   }
 
   const editableTarget = findTargetEditableElement(doc);
@@ -179,8 +179,11 @@ export async function injectFilesIntoPage(
     return { ok: true, method: 'file-input', count: files.length };
   }
 
+  const isPdfOnly = files.every((file) => file.type === 'application/pdf');
   return {
     ok: false,
-    error: '未检测到可上传图片的输入框，请先点击 AI 对话输入框后再试。',
+    error: isPdfOnly
+      ? '未检测到可上传 PDF 的输入框，请先点击 AI 对话输入框后再试。'
+      : '未检测到可上传图片的输入框，请先点击 AI 对话输入框后再试。',
   };
 }

@@ -1,7 +1,19 @@
+import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { resolvePastePlan } from './paste-payload';
+import { assemblePastePdfBundle, resolvePastePlan } from './paste-payload';
 import { DEFAULT_PREFERENCES } from './storage';
 import type { CaptureSlicePlan } from './types';
+
+// Minimal valid 1x1 opaque PNG pixel
+const SAMPLE_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+function samplePngBytes(): Uint8Array<ArrayBuffer> {
+  const buf = Buffer.from(SAMPLE_PNG_BASE64, 'base64');
+  const bytes = new Uint8Array(new ArrayBuffer(buf.length));
+  bytes.set(buf);
+  return bytes;
+}
 
 describe('resolvePastePlan', () => {
   const sampleCapture = {
@@ -99,5 +111,40 @@ describe('resolvePastePlan', () => {
     });
     expect(customPlan.maxEdge).toBe(1000);
     expect(customPlan.enabledSlices).toHaveLength(4);
+  });
+});
+
+describe('assemblePastePdfBundle', () => {
+  it('builds a single multi-page PDF paste file honoring user PDF preferences', async () => {
+    const png = samplePngBytes();
+    const bundle = await assemblePastePdfBundle(
+      [
+        { bytes: png, mimeType: 'image/png', width: 1200, height: 1568 },
+        { bytes: png, mimeType: 'image/png', width: 1200, height: 1200 },
+      ],
+      '商品详情页 / 对比',
+      { pdfPageWidthPt: 600, pdfMarginPt: 12 },
+    );
+
+    expect(bundle.sliceCount).toBe(2);
+    expect(bundle.files).toHaveLength(1);
+    expect(bundle.files[0]?.name).toMatch(/\.pdf$/);
+    expect(bundle.files[0]?.mimeType).toBe('application/pdf');
+
+    const loaded = await PDFDocument.load(bundle.files[0]!.bytes);
+    expect(loaded.getPageCount()).toBe(2);
+    expect(loaded.getTitle()).toBe('商品详情页 / 对比');
+    expect(Math.round(loaded.getPage(0).getSize().width)).toBe(600);
+  });
+
+  it('rejects unsupported image MIME types when assembling a PDF bundle', async () => {
+    const png = samplePngBytes();
+    await expect(
+      assemblePastePdfBundle(
+        [{ bytes: png, mimeType: 'image/webp', width: 1200, height: 1200 }],
+        '测试网页',
+        { pdfPageWidthPt: 595, pdfMarginPt: 0 },
+      ),
+    ).rejects.toThrow('不支持嵌入 PDF 的图片格式');
   });
 });

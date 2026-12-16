@@ -1,127 +1,22 @@
+import { refreshContextMenus } from '@/lib/context-menus';
 import { assertCapturableUrl, bytesToBase64 } from '@/lib/html-capture-utils';
 import { isValidImageExportFormat } from '@/lib/image-format';
 import type { InjectFilesResult } from '@/lib/paste-injector';
 import {
+  buildPastePdfForCapture,
   buildPasteSlicesForCapture,
   resolvePastePlan,
   type PasteFilePayload,
+  type PastePayloadMode,
 } from '@/lib/paste-payload';
-import {
-  getCapture,
-  getLatestCapture,
-  listCaptureSummaries,
-  loadPreferences,
-  loadSlicePlan,
-} from '@/lib/storage';
+import { getCapture, getLatestCapture, loadPreferences, loadSlicePlan } from '@/lib/storage';
 import type { ImageExportFormat } from '@/lib/types';
-
-export const CONTEXT_MENU_CAPTURE_ID = 'domparcel-capture-full-page';
-export const CONTEXT_MENU_PASTE_LATEST_ID = 'domparcel-paste-latest-slices';
-export const CONTEXT_MENU_PASTE_HISTORY_ID = 'domparcel-paste-history-parent';
-export const CONTEXT_MENU_HISTORY_ITEM_PREFIX = 'domparcel-paste-history:';
-export const CONTEXT_MENU_HISTORY_LIMIT = 5;
 
 const PASTE_PACKET_BYTES = 1_500_000;
 const PASTE_STREAM_TIMEOUT_MS = 25_000;
 const LOADING_TOAST_MAX_MS = 30_000;
-const HTTP_PATTERNS = ['http://*/*', 'https://*/*'];
 
-let menuSetupChain: Promise<void> = Promise.resolve();
-let isPasting = false;
-
-function createContextMenuItem(
-  properties: Parameters<typeof browser.contextMenus.create>[0],
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    browser.contextMenus.create(properties, () => {
-      const err = browser.runtime.lastError;
-      if (err) {
-        reject(new Error(err.message || '创建右键菜单项失败'));
-        return;
-      }
-      resolve();
-    });
-  });
-}
-
-/**
- * 规整右键菜单标题：压缩空白、按字数截断，并转义 Chrome 菜单快捷键前缀 "&"。
- */
-export function formatContextMenuTitle(raw: string, maxChars = 18): string {
-  const collapsed = raw.replace(/\s+/g, ' ').trim() || '未命名网页';
-  const chars = Array.from(collapsed);
-  const clipped = chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : collapsed;
-  return clipped.replaceAll('&', '&&');
-}
-
-export function formatShortTimestamp(timestamp: number): string {
-  const date = new Date(timestamp);
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const hour = String(date.getHours()).padStart(2, '0');
-  const minute = String(date.getMinutes()).padStart(2, '0');
-  return `${month}/${day} ${hour}:${minute}`;
-}
-
-export function parseHistoryMenuCaptureId(menuItemId: string | number): string | null {
-  if (typeof menuItemId !== 'string') return null;
-  if (!menuItemId.startsWith(CONTEXT_MENU_HISTORY_ITEM_PREFIX)) return null;
-  const captureId = menuItemId.slice(CONTEXT_MENU_HISTORY_ITEM_PREFIX.length);
-  return captureId.length > 0 ? captureId : null;
-}
-
-export function refreshContextMenus(): Promise<void> {
-  const task = menuSetupChain.then(async () => {
-    const summaries = await listCaptureSummaries(CONTEXT_MENU_HISTORY_LIMIT).catch(() => []);
-    const latest = summaries[0];
-    const hasCaptures = Boolean(latest);
-
-    await browser.contextMenus.removeAll();
-
-    await createContextMenuItem({
-      id: CONTEXT_MENU_CAPTURE_ID,
-      title: '生成当前网页长图',
-      contexts: ['page', 'frame', 'selection', 'link', 'image', 'editable'],
-      documentUrlPatterns: HTTP_PATTERNS,
-    });
-
-    await createContextMenuItem({
-      id: CONTEXT_MENU_PASTE_LATEST_ID,
-      title: latest
-        ? `粘贴最近长图切片（${formatContextMenuTitle(latest.title, 14)}）`
-        : '粘贴最近长图切片（暂无截图）',
-      enabled: hasCaptures,
-      contexts: ['editable', 'page'],
-      documentUrlPatterns: HTTP_PATTERNS,
-    });
-
-    await createContextMenuItem({
-      id: CONTEXT_MENU_PASTE_HISTORY_ID,
-      title: hasCaptures ? '粘贴历史长图切片' : '粘贴历史长图切片（暂无截图）',
-      enabled: hasCaptures,
-      contexts: ['editable', 'page'],
-      documentUrlPatterns: HTTP_PATTERNS,
-    });
-
-    for (let i = 0; i < summaries.length; i += 1) {
-      const item = summaries[i]!;
-      const label = formatContextMenuTitle(item.title, 18);
-      const timeText = formatShortTimestamp(item.capturedAt);
-      await createContextMenuItem({
-        id: `${CONTEXT_MENU_HISTORY_ITEM_PREFIX}${item.id}`,
-        parentId: CONTEXT_MENU_PASTE_HISTORY_ID,
-        title: `${i + 1}. ${label}（${timeText}）`,
-        contexts: ['editable', 'page'],
-        documentUrlPatterns: HTTP_PATTERNS,
-      });
-    }
-  });
-
-  menuSetupChain = task.catch((err) => {
-    console.error('[DOMParcel] Failed to refresh context menus:', err);
-  });
-  return task;
-}
+let activePasteMode: PastePayloadMode | null = null;
 
 async function ensurePasteTargetReady(tabId: number): Promise<void> {
   await browser.scripting.executeScript({
@@ -184,7 +79,7 @@ function streamFilesToTab(
           error:
             'error' in msg && typeof msg.error === 'string'
               ? msg.error
-              : '粘贴长图切片到输入框失败，请重试。',
+              : '粘贴文件到输入框失败，请重试。',
         });
       }
     });
@@ -217,18 +112,23 @@ function streamFilesToTab(
     } catch (error) {
       finish({
         ok: false,
-        error: error instanceof Error ? error.message : '发送长图数据到目标页面失败。',
+        error: error instanceof Error ? error.message : '发送文件数据到目标页面失败。',
       });
     }
   });
 }
 
-function formatPasteError(error: unknown): string {
+function formatPasteError(error: unknown, mode: PastePayloadMode): string {
   const raw = error instanceof Error ? error.message : '';
   if (/cannot access|extensions gallery|restricted|missing host permission/i.test(raw)) {
-    return '当前页面受浏览器安全策略限制，无法粘贴长图切片，请在普通网页或 AI 对话页中使用。';
+    return mode === 'pdf'
+      ? '当前页面受浏览器安全策略限制，无法粘贴长图 PDF，请在普通网页或 AI 对话页中使用。'
+      : '当前页面受浏览器安全策略限制，无法粘贴长图切片，请在普通网页或 AI 对话页中使用。';
   }
-  return raw || '粘贴长图切片到输入框失败，请重试。';
+  if (raw) return raw;
+  return mode === 'pdf'
+    ? '粘贴长图 PDF 到输入框失败，请重试。'
+    : '粘贴长图切片到输入框失败，请重试。';
 }
 
 async function probeTabPasteFormat(
@@ -252,26 +152,31 @@ async function probeTabPasteFormat(
   return preferredFormat;
 }
 
-export async function pasteCaptureSlicesToTab(
+export async function pasteCaptureToTab(
   tabId: number | undefined,
   tabUrl: string | undefined,
+  mode: PastePayloadMode = 'slices',
   captureId?: string,
 ): Promise<void> {
   if (typeof tabId !== 'number') return;
 
-  if (isPasting) {
-    await notifyTabToast(tabId, '正在准备粘贴长图切片，请稍候...', 'info', 2000);
+  if (activePasteMode !== null) {
+    const busyText =
+      activePasteMode === 'pdf'
+        ? '已有长图 PDF 粘贴任务正在进行，请稍候...'
+        : '已有长图切片粘贴任务正在进行，请稍候...';
+    await notifyTabToast(tabId, busyText, 'info', 2000);
     return;
   }
 
   try {
     assertCapturableUrl(tabUrl);
   } catch (error) {
-    await notifyTabToast(tabId, formatPasteError(error), 'error', 4200);
+    await notifyTabToast(tabId, formatPasteError(error, mode), 'error', 4200);
     return;
   }
 
-  isPasting = true;
+  activePasteMode = mode;
   try {
     await ensurePasteTargetReady(tabId);
 
@@ -285,26 +190,27 @@ export async function pasteCaptureSlicesToTab(
       return;
     }
 
-    await notifyTabToast(tabId, '正在切分并准备高清切片...', 'info', LOADING_TOAST_MAX_MS);
+    const preparingText = mode === 'pdf' ? '正在生成高清多页 PDF...' : '正在切分并准备高清切片...';
+    await notifyTabToast(tabId, preparingText, 'info', LOADING_TOAST_MAX_MS);
 
     const [preferences, savedPlan] = await Promise.all([
       loadPreferences(),
       loadSlicePlan(record.id),
     ]);
 
-    const resolvedPlan = resolvePastePlan(record, preferences, savedPlan);
-    const effectiveFormat = await probeTabPasteFormat(
-      tabId,
-      resolvedPlan.imageFormat,
-      resolvedPlan.enabledSlices.length,
-    );
+    const bundle =
+      mode === 'pdf'
+        ? await buildPastePdfForCapture(record, preferences, savedPlan)
+        : await (async () => {
+            const resolvedPlan = resolvePastePlan(record, preferences, savedPlan);
+            const effectiveFormat = await probeTabPasteFormat(
+              tabId,
+              resolvedPlan.imageFormat,
+              resolvedPlan.enabledSlices.length,
+            );
+            return buildPasteSlicesForCapture(record, preferences, savedPlan, effectiveFormat);
+          })();
 
-    const bundle = await buildPasteSlicesForCapture(
-      record,
-      preferences,
-      savedPlan,
-      effectiveFormat,
-    );
     await ensurePasteTargetReady(tabId);
     const result = await streamFilesToTab(tabId, bundle.files);
 
@@ -313,15 +219,14 @@ export async function pasteCaptureSlicesToTab(
       return;
     }
 
-    await notifyTabToast(
-      tabId,
-      `已将 ${bundle.files.length} 张高清切片粘贴到输入框`,
-      'success',
-      3200,
-    );
+    const successText =
+      mode === 'pdf'
+        ? `已将高清 PDF（${bundle.sliceCount} 页）粘贴到输入框`
+        : `已将 ${bundle.files.length} 张高清切片粘贴到输入框`;
+    await notifyTabToast(tabId, successText, 'success', 3200);
   } catch (error) {
-    await notifyTabToast(tabId, formatPasteError(error), 'error', 4200);
+    await notifyTabToast(tabId, formatPasteError(error, mode), 'error', 4200);
   } finally {
-    isPasting = false;
+    activePasteMode = null;
   }
 }

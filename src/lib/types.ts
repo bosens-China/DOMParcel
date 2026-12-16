@@ -2,6 +2,8 @@ export type SlicePresetId = 'conservative' | 'chatgpt' | 'gemini' | 'original' |
 
 export type ImageExportFormat = 'webp' | 'png' | 'jpeg';
 
+export type PastePayloadMode = 'slices' | 'pdf';
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type SettingsTabId = 'general' | 'about';

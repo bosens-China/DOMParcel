@@ -1,4 +1,5 @@
 import { getImageFormatMeta } from './image-format';
+import { buildMultiPagePdf, type PdfImageInput } from './pdf-export';
 import { sanitizeFilename } from './platform';
 import {
   buildSliceSegments,
@@ -12,9 +13,12 @@ import type {
   CaptureSlicePlan,
   CaptureTile,
   ImageExportFormat,
+  PastePayloadMode,
   SliceSegment,
   UserPreferences,
 } from './types';
+
+export type { PastePayloadMode };
 
 const PASTE_ENCODE_CONCURRENCY = 3;
 
@@ -22,6 +26,13 @@ export interface PasteFilePayload {
   name: string;
   mimeType: string;
   bytes: Uint8Array<ArrayBuffer>;
+}
+
+export interface RenderedPasteSlice {
+  bytes: Uint8Array<ArrayBuffer>;
+  mimeType: string;
+  width: number;
+  height: number;
 }
 
 export interface ResolvedPastePlan {
@@ -160,10 +171,7 @@ async function renderPlannedSliceInServiceWorker(
   leasePool: TileBitmapLeasePool,
   format: ImageExportFormat,
   jpegQuality: number,
-): Promise<{
-  bytes: Uint8Array<ArrayBuffer>;
-  mimeType: string;
-}> {
+): Promise<RenderedPasteSlice> {
   const { outputWidth, outputHeight, segments } = renderPlan;
   const canvas = new OffscreenCanvas(outputWidth, outputHeight);
 
@@ -207,7 +215,12 @@ async function renderPlannedSliceInServiceWorker(
     });
     const bytes = new Uint8Array(await blob.arrayBuffer());
 
-    return { bytes, mimeType: blob.type || formatMeta.mimeType };
+    return {
+      bytes,
+      mimeType: blob.type || formatMeta.mimeType,
+      width: outputWidth,
+      height: outputHeight,
+    };
   } finally {
     // 主动释放 OffscreenCanvas 像素缓冲，避免超长图连续切片触发 Service Worker 内存峰值
     canvas.width = 0;
@@ -215,18 +228,11 @@ async function renderPlannedSliceInServiceWorker(
   }
 }
 
-export async function buildPasteSlicesForCapture(
+async function renderCaptureSlicesInServiceWorker(
   capture: CaptureRecord,
-  preferences: UserPreferences,
-  savedPlan?: CaptureSlicePlan,
-  formatOverride?: ImageExportFormat,
-): Promise<BuiltPasteBundle> {
-  const baseName = sanitizeFilename(capture.title);
-  const plan = resolvePastePlan(capture, preferences, savedPlan);
-  const effectiveFormat = formatOverride ?? plan.imageFormat;
-  const ext = getImageFormatMeta(effectiveFormat).extension;
-  const total = plan.enabledSlices.length;
-
+  plan: ResolvedPastePlan,
+  format: ImageExportFormat,
+): Promise<RenderedPasteSlice[]> {
   const slicePlans = plan.enabledSlices.map((slice) =>
     planTileSliceDraws(
       capture.tiles,
@@ -241,31 +247,86 @@ export async function buildPasteSlicesForCapture(
   const leasePool = createTileBitmapLeasePool(capture.tiles, slicePlans);
 
   try {
-    const files = await runWithConcurrency(
-      slicePlans,
-      PASTE_ENCODE_CONCURRENCY,
-      async (renderPlan, i) => {
-        const rendered = await renderPlannedSliceInServiceWorker(
-          renderPlan,
-          leasePool,
-          effectiveFormat,
-          plan.jpegQuality,
-        );
-        const suffix = total > 1 ? `-${String(i + 1).padStart(2, '0')}` : '';
-        return {
-          name: `${baseName}${suffix}.${ext}`,
-          mimeType: rendered.mimeType,
-          bytes: rendered.bytes,
-        };
-      },
+    return await runWithConcurrency(slicePlans, PASTE_ENCODE_CONCURRENCY, (renderPlan) =>
+      renderPlannedSliceInServiceWorker(renderPlan, leasePool, format, plan.jpegQuality),
     );
-
-    return {
-      files,
-      sliceCount: total,
-      captureTitle: capture.title,
-    };
   } finally {
     await leasePool.closeAll();
   }
+}
+
+export async function buildPasteSlicesForCapture(
+  capture: CaptureRecord,
+  preferences: UserPreferences,
+  savedPlan?: CaptureSlicePlan,
+  formatOverride?: ImageExportFormat,
+): Promise<BuiltPasteBundle> {
+  const baseName = sanitizeFilename(capture.title);
+  const plan = resolvePastePlan(capture, preferences, savedPlan);
+  const effectiveFormat = formatOverride ?? plan.imageFormat;
+  const ext = getImageFormatMeta(effectiveFormat).extension;
+  const renderedSlices = await renderCaptureSlicesInServiceWorker(capture, plan, effectiveFormat);
+  const total = renderedSlices.length;
+
+  const files: PasteFilePayload[] = renderedSlices.map((rendered, i) => {
+    const suffix = total > 1 ? `-${String(i + 1).padStart(2, '0')}` : '';
+    return {
+      name: `${baseName}${suffix}.${ext}`,
+      mimeType: rendered.mimeType,
+      bytes: rendered.bytes,
+    };
+  });
+
+  return {
+    files,
+    sliceCount: total,
+    captureTitle: capture.title,
+  };
+}
+
+export async function assemblePastePdfBundle(
+  renderedSlices: readonly RenderedPasteSlice[],
+  captureTitle: string,
+  preferences: Pick<UserPreferences, 'pdfPageWidthPt' | 'pdfMarginPt'>,
+): Promise<BuiltPasteBundle> {
+  const baseName = sanitizeFilename(captureTitle);
+  const pages: PdfImageInput[] = renderedSlices.map((rendered) => {
+    if (rendered.mimeType !== 'image/png' && rendered.mimeType !== 'image/jpeg') {
+      throw new Error(`不支持嵌入 PDF 的图片格式：${rendered.mimeType}`);
+    }
+    return {
+      bytes: rendered.bytes,
+      format: rendered.mimeType === 'image/png' ? 'png' : 'jpeg',
+      width: rendered.width,
+      height: rendered.height,
+    };
+  });
+
+  const pdfBytes = await buildMultiPagePdf(pages, {
+    pageWidthPt: preferences.pdfPageWidthPt,
+    marginPt: preferences.pdfMarginPt,
+    title: captureTitle,
+  });
+
+  return {
+    files: [
+      {
+        name: `${baseName}.pdf`,
+        mimeType: 'application/pdf',
+        bytes: pdfBytes,
+      },
+    ],
+    sliceCount: pages.length,
+    captureTitle,
+  };
+}
+
+export async function buildPastePdfForCapture(
+  capture: CaptureRecord,
+  preferences: UserPreferences,
+  savedPlan?: CaptureSlicePlan,
+): Promise<BuiltPasteBundle> {
+  const plan = resolvePastePlan(capture, preferences, savedPlan);
+  const renderedSlices = await renderCaptureSlicesInServiceWorker(capture, plan, 'jpeg');
+  return assemblePastePdfBundle(renderedSlices, capture.title, preferences);
 }

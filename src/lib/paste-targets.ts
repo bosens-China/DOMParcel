@@ -174,6 +174,12 @@ function scoreFileInput(
   if (files.every((f) => f.type.startsWith('image/')) && /image\//i.test(input.accept)) {
     score += 15;
   }
+  if (
+    files.every((f) => f.type === 'application/pdf') &&
+    /(?:application\/pdf|\.pdf)/i.test(input.accept)
+  ) {
+    score += 15;
+  }
   return score;
 }
 

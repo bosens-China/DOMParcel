@@ -214,7 +214,7 @@ export default defineUnlistedScript(() => {
             safePost(result);
           })
           .catch((error) => {
-            const errMsg = error instanceof Error ? error.message : '注入图片到当前输入框失败。';
+            const errMsg = error instanceof Error ? error.message : '粘贴文件到当前输入框失败。';
             safePost({ ok: false, error: errMsg });
           });
       }

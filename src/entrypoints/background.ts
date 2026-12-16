@@ -1,16 +1,11 @@
-import {
-  CONTEXT_MENU_CAPTURE_ID,
-  CONTEXT_MENU_PASTE_LATEST_ID,
-  notifyTabToast,
-  parseHistoryMenuCaptureId,
-  pasteCaptureSlicesToTab,
-  refreshContextMenus,
-} from '@/lib/background-paste';
+import { notifyTabToast, pasteCaptureToTab } from '@/lib/background-paste';
 import { handleCaptureUploadPort } from '@/lib/capture-upload';
+import { parseContextMenuAction, refreshContextMenus } from '@/lib/context-menus';
 import { assertCapturableUrl, bytesToBase64, isSafeHttpUrl } from '@/lib/html-capture-utils';
 import { pruneExpiredCaptures, saveCapture } from '@/lib/storage';
 import type {
   CaptureProgress,
+  PastePayloadMode,
   ProxyFetchResponse,
   RuntimeRequest,
   RuntimeResponse,
@@ -49,7 +44,7 @@ async function openSettingsTab(tab: SettingsTabId = 'general'): Promise<void> {
 function formatCaptureError(error: unknown): string {
   const raw = error instanceof Error ? error.message : '';
   if (/cannot access|extensions gallery|restricted|missing host permission/i.test(raw)) {
-    return '当前页面受浏览器安全策略限制，无法注入截图脚本，请切换到普通网页后再试。';
+    return '当前页面受浏览器安全策略限制，无法生成长图，请切换到普通网页后再试。';
   }
   if (/receiving end does not exist|could not establish connection/i.test(raw)) {
     return '页面尚未就绪或已刷新，请稍后重试。';
@@ -187,8 +182,10 @@ export default defineBackground(() => {
 
   browser.contextMenus.onClicked.addListener((info, tab) => {
     const targetUrl = tab?.url ?? info.pageUrl;
+    const action = parseContextMenuAction(info.menuItemId);
+    if (!action) return;
 
-    if (info.menuItemId === CONTEXT_MENU_CAPTURE_ID) {
+    if (action.kind === 'capture') {
       void runCaptureForActiveTab(tab ? { id: tab.id, url: targetUrl } : undefined).catch((err) => {
         const message = err instanceof Error ? err.message : '生成长截图失败，请重试。';
         if (typeof tab?.id === 'number') {
@@ -199,21 +196,29 @@ export default defineBackground(() => {
       return;
     }
 
-    if (info.menuItemId === CONTEXT_MENU_PASTE_LATEST_ID) {
-      void pasteCaptureSlicesToTab(tab?.id, targetUrl);
+    void pasteCaptureToTab(tab?.id, targetUrl, action.mode, action.captureId);
+  });
+
+  browser.commands.onCommand.addListener((command, tab) => {
+    if (command === 'capture-full-page') {
+      void runCaptureForActiveTab(
+        tab && typeof tab.id === 'number' ? { id: tab.id, url: tab.url } : undefined,
+      ).catch((err) => {
+        console.error('[DOMParcel] Shortcut capture failed:', err);
+      });
       return;
     }
 
-    const historyCaptureId = parseHistoryMenuCaptureId(info.menuItemId);
-    if (historyCaptureId) {
-      void pasteCaptureSlicesToTab(tab?.id, targetUrl, historyCaptureId);
-    }
-  });
-
-  browser.commands.onCommand.addListener((command) => {
-    if (command === 'capture-full-page') {
-      void runCaptureForActiveTab().catch((err) => {
-        console.error('[DOMParcel] Shortcut capture failed:', err);
+    if (command === 'paste-latest-slices' || command === 'paste-latest-pdf') {
+      const mode: PastePayloadMode = command === 'paste-latest-pdf' ? 'pdf' : 'slices';
+      void (async () => {
+        const targetTab =
+          tab && typeof tab.id === 'number'
+            ? tab
+            : (await browser.tabs.query({ active: true, currentWindow: true }))[0];
+        await pasteCaptureToTab(targetTab?.id, targetTab?.url, mode);
+      })().catch((err) => {
+        console.error('[DOMParcel] Shortcut paste failed:', err);
       });
     }
   });
