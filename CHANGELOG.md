@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4](https://github.com/bosens-China/DOMParcel/compare/v0.1.3...v0.1.4) (2026-12-16)
+
+
+### Features
+
+* add context menu separators, multi-page PDF paste, and paste shortcuts ([4ea4a91](https://github.com/bosens-China/DOMParcel/commit/4ea4a91d3c58fb6f43bf5cd0690923f9539043a7))
+* **ui:** add workbench paste guidance and live paste shortcut display ([2efc1aa](https://github.com/bosens-China/DOMParcel/commit/2efc1aa3baaa3ef9122352cb4ad3e2ac7e68bd17))
+
 ## [0.1.3](https://github.com/bosens-China/DOMParcel/compare/v0.1.2...v0.1.3) (2026-12-14)
 
 
