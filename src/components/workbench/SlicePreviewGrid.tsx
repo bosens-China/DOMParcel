@@ -105,13 +105,13 @@ export function SlicePreviewGrid({
           </Badge>
         </div>
         <p className="text-xs text-muted-foreground">
-          选中卡片按{' '}
+          单张切片按{' '}
           <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{copyShortcut}</kbd>{' '}
-          复制，切到 AI 按{' '}
+          复制后按{' '}
           <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
             {pasteShortcut}
           </kbd>{' '}
-          粘贴；批量导出请点右上角「导出」
+          粘贴；全部切片或 PDF 可在 AI 对话页右键或按快捷键一键粘贴，或点右上角「导出」
         </p>
       </div>
 

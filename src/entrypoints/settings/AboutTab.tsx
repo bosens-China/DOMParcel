@@ -2,7 +2,7 @@ import { ExternalLink, Heart, Keyboard, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useCaptureShortcut } from '@/hooks/useCaptureShortcut';
+import { useExtensionShortcuts } from '@/hooks/useCaptureShortcut';
 import { formatShortcut } from '@/lib/platform';
 import { CAPTURE_RETENTION_DAYS } from '@/lib/storage';
 
@@ -20,14 +20,15 @@ function getExtensionVersion(): string {
 
 export function AboutTab() {
   const version = getExtensionVersion();
-  const captureShortcut = useCaptureShortcut();
+  const extShortcuts = useExtensionShortcuts();
 
   const shortcuts = [
-    { label: '基于 HTML 生成当前页长图', key: captureShortcut },
+    { label: '基于 HTML 生成当前页长图', key: extShortcuts.capture },
+    { label: '一键粘贴最近长图切片', key: extShortcuts.pasteSlices },
+    { label: '一键粘贴最近长图 PDF', key: extShortcuts.pastePdf },
     { label: '导出高清多页 PDF', key: formatShortcut('E') },
     { label: '全部切片打包 ZIP', key: formatShortcut('S') },
     { label: '复制当前选中切片', key: formatShortcut('C') },
-    { label: '在 AI 对话框粘贴图片', key: formatShortcut('V') },
   ];
 
   return (
@@ -71,8 +72,8 @@ export function AboutTab() {
               在工作台「整图切割」页拖绿色条裁首尾、拖紫色线微调切片，也可切到「切片预览」页逐张核对实际效果。
             </li>
             <li>
-              悬停或点击右上角「导出」，一键拿到高清多页 PDF（推荐喂 AI）、自定义单页 PDF 或切片
-              ZIP。
+              悬停或点击右上角「导出」，一键拿到高清多页 PDF、自定义单页 PDF 或切片 ZIP；也可切到 AI
+              对话页右键或按粘贴快捷键，一键粘贴全部切片或高清多页 PDF。
             </li>
           </ol>
         </CardContent>

@@ -1,9 +1,10 @@
-import { RotateCcw, Scissors, SlidersHorizontal } from 'lucide-react';
+import { ClipboardPaste, RotateCcw, Scissors, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { ActionTooltip } from '@/components/ui/tooltip';
+import { useExtensionShortcuts } from '@/hooks/useCaptureShortcut';
 import { cn } from '@/lib/cn';
 import { getImageFormatMeta, IMAGE_FORMAT_OPTIONS } from '@/lib/image-format';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE, SLICE_PRESETS } from '@/lib/slicing';
@@ -40,6 +41,8 @@ export function SliceConfigPanel({
   onResetCrop,
   onApplySuggestedCrop,
 }: SliceConfigPanelProps) {
+  const shortcuts = useExtensionShortcuts();
+
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-card">
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -177,8 +180,38 @@ export function SliceConfigPanel({
             </div>
 
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              切片线同时作用于「切片预览」、ZIP 压缩包与高清多页 PDF，调好一次即可直接导出。
+              切割线同时作用于「切片预览」、ZIP 压缩包与高清多页 PDF，调好一次即可直接导出。
             </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-primary/25 bg-accent/35">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-1.5 text-xs">
+              <ClipboardPaste className="h-3.5 w-3.5 text-primary" />
+              <span>去其他页面一键粘贴</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 pt-0 text-[11px] leading-relaxed text-muted-foreground">
+            <p>
+              切割线与裁剪会自动保存。切到 AI 对话框或任意网页输入框，
+              <strong className="font-medium text-foreground">右键 → DOMParcel</strong>{' '}
+              即可一键粘贴全部切片或高清多页 PDF，也可直接按快捷键：
+            </p>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span>粘贴最近全部切片</span>
+                <kbd className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground ring-1 ring-border">
+                  {shortcuts.pasteSlices}
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>粘贴最近高清 PDF</span>
+                <kbd className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground ring-1 ring-border">
+                  {shortcuts.pastePdf}
+                </kbd>
+              </div>
+            </div>
           </CardContent>
         </Card>
       </div>
