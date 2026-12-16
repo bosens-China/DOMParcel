@@ -1,9 +1,9 @@
 # DOMParcel v1 MVP — 实施进度
 
-- 状态：进行中（核心功能、右键多图粘贴、每图切片持久化、商店素材与发版 CI、全量审查与自动化验证已完成，待 Chrome 实机验收）
-- 下一步：在 Chrome `chrome://extensions` 重新加载 `dist/chrome-mv3`，在 ChatGPT 与 Google AI Studio 实测右键菜单动态置灰、粘贴最新与历史长图切片、工作台切片回填，以及商店上传预览
+- 状态：进行中（核心功能、右键菜单分组分割线、切片与高清多页 PDF 右键/快捷键一键粘贴、工作台轻引导、商店素材与发版 CI、全量审查与自动化验证已完成，待 Chrome 实机验收）
+- 下一步：在 Chrome `chrome://extensions` 重新加载 `dist/chrome-mv3`，在 ChatGPT 与 Google AI Studio 实测右键菜单分割线、全局粘贴快捷键（`Alt+Shift+V` / `Alt+Shift+P`）、粘贴最新与历史长图切片 / 高清多页 PDF，以及工作台轻引导与切片回填
 - 阻塞 / 待确认：无
-- 关键入口：`wxt.config.ts`、`src/entrypoints/html-capture.ts`、`src/entrypoints/paste-target.ts`、`src/entrypoints/background.ts`、`src/lib/background-paste.ts`、`src/lib/paste-injector.ts`、`src/lib/storage.ts`、`store-assets/`、`site/privacy.html`
+- 关键入口：`wxt.config.ts`、`src/entrypoints/html-capture.ts`、`src/entrypoints/paste-target.ts`、`src/entrypoints/background.ts`、`src/lib/context-menus.ts`、`src/lib/background-paste.ts`、`src/lib/paste-payload.ts`、`src/lib/paste-injector.ts`、`src/lib/storage.ts`、`store-assets/`、`site/privacy.html`
 
 ## 任务清单
 
@@ -17,4 +17,6 @@
 - [x] 实现后台 `OffscreenCanvas` 切片、按 `captureId` 持久化/回填工作台切片方案，以及兼容 Trusted Types CSP 的多文件输入框注入器
 - [x] 生成 Chrome 商店合规宣传图（`store-assets/`）、精修矢量抗锯齿图标、配置 CI/Release 自动上传 ZIP 产物并完成中文文案校对与用户向 README 重写
 - [x] 编写核心逻辑 Vitest 测试并运行格式检查、400 行审计、类型检查、Lint 与 WXT 生产打包验证
-- [ ] 在真实 Chrome 浏览器中加载 `dist/chrome-mv3` 完成长网页与 ChatGPT / Google AI Studio 右键粘贴实测验收
+- [x] 升级右键菜单分组分割线，并支持一键粘贴最近与历史长图的高清多页 PDF
+- [x] 补充工作台轻引导卡片，并新增全局粘贴快捷键（`Alt+Shift+V` 粘贴切片、`Alt+Shift+P` 粘贴高清多页 PDF）
+- [ ] 在真实 Chrome 浏览器中加载 `dist/chrome-mv3` 完成长网页与 ChatGPT / Google AI Studio 右键粘贴（切片与 PDF）实测验收
