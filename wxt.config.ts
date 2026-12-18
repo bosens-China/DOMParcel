@@ -7,6 +7,12 @@ export default defineConfig({
   srcDir: 'src',
   outDir: 'dist',
   modules: ['@wxt-dev/module-react'],
+  dev: {
+    server: {
+      host: '127.0.0.1',
+      origin: 'http://127.0.0.1',
+    },
+  },
   vite: () => ({
     plugins: [
       tailwindcss(),
