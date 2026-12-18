@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.17.0",
-  "description": "面向多模态 AI 的纯本地 Chrome 长截图插件：基于已渲染 HTML 直接生成长图，按清晰度自动切片并导出高清多页 PDF 或 ZIP",
+  "description": "纯本地 Chrome 网页长图插件：一键生成完整长图、自由裁剪与高清切片，支持复制完整长图、导出高清多页 PDF 与右键或快捷键一键粘贴",
   "author": "yliu",
   "license": "MIT",
   "homepage": "https://bosens-China.github.io/DOMParcel/",
@@ -17,13 +17,16 @@
   },
   "keywords": [
     "chrome-extension",
+    "manifest-v3",
     "wxt",
     "screenshot",
     "full-page-screenshot",
     "pdf",
+    "clipboard",
     "multimodal-ai",
     "chatgpt",
     "gemini",
+    "claude",
     "snapdom"
   ],
   "scripts": {
