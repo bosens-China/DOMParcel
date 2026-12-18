@@ -26,7 +26,17 @@ function pngChunk(type: 'IHDR' | 'IDAT' | 'IEND', data: Uint8Array = new Uint8Ar
   return chunk;
 }
 
-function* readScanlines(tiles: readonly LoadedCaptureTile[], width: number) {
+export interface FullPngCropRange {
+  yStart: number;
+  yEnd: number;
+}
+
+function* readScanlines(
+  tiles: readonly LoadedCaptureTile[],
+  width: number,
+  yStart: number,
+  yEnd: number,
+) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = ROWS_PER_BATCH;
@@ -36,9 +46,16 @@ function* readScanlines(tiles: readonly LoadedCaptureTile[], width: number) {
     if (!ctx) throw new Error('无法创建长图导出画布。');
 
     const rowBytes = width * 4;
+    let tileTop = 0;
     for (const tile of tiles) {
-      for (let top = 0; top < tile.height; top += ROWS_PER_BATCH) {
-        const rows = Math.min(ROWS_PER_BATCH, tile.height - top);
+      const tileBottom = tileTop + tile.height;
+      const srcStart = Math.max(0, yStart - tileTop);
+      const srcEnd = Math.min(tile.height, yEnd - tileTop);
+      tileTop = tileBottom;
+      if (srcEnd <= srcStart) continue;
+
+      for (let top = srcStart; top < srcEnd; top += ROWS_PER_BATCH) {
+        const rows = Math.min(ROWS_PER_BATCH, srcEnd - top);
         ctx.clearRect(0, 0, width, rows);
         ctx.drawImage(tile.image, 0, top, tile.width, rows, 0, 0, width, rows);
         const pixels = ctx.getImageData(0, 0, width, rows).data;
@@ -58,13 +75,26 @@ function* readScanlines(tiles: readonly LoadedCaptureTile[], width: number) {
   }
 }
 
-export async function renderFullPng(tiles: readonly LoadedCaptureTile[]): Promise<Blob> {
+export async function renderFullPng(
+  tiles: readonly LoadedCaptureTile[],
+  crop?: FullPngCropRange,
+): Promise<Blob> {
   const first = tiles[0];
   if (!first) throw new Error('没有可导出的长图。');
-  if (tiles.length === 1 && first.blob.type === 'image/png') return first.blob;
 
   const width = first.width;
-  const height = tiles.reduce((sum, tile) => sum + tile.height, 0);
+  const totalHeight = tiles.reduce((sum, tile) => sum + tile.height, 0);
+  if (width <= 0 || totalHeight <= 0) throw new Error('没有可导出的长图。');
+
+  const rawStart = crop && Number.isFinite(crop.yStart) ? Math.round(crop.yStart) : 0;
+  const rawEnd = crop && Number.isFinite(crop.yEnd) ? Math.round(crop.yEnd) : totalHeight;
+  const yStart = Math.max(0, Math.min(totalHeight - 1, rawStart));
+  const yEnd = Math.max(yStart + 1, Math.min(totalHeight, rawEnd));
+  const isFullRange = yStart === 0 && yEnd === totalHeight;
+
+  if (isFullRange && tiles.length === 1 && first.blob.type === 'image/png') return first.blob;
+
+  const height = yEnd - yStart;
   const header = new Uint8Array(13);
   const dimensions = new DataView(header.buffer);
   dimensions.setUint32(0, width);
@@ -72,7 +102,7 @@ export async function renderFullPng(tiles: readonly LoadedCaptureTile[]): Promis
   header[8] = 8; // 位深
   header[9] = 6; // RGBA
 
-  const scanlines = readScanlines(tiles, width);
+  const scanlines = readScanlines(tiles, width, yStart, yEnd);
   const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
     pull(controller) {
       const next = scanlines.next();

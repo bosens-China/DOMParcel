@@ -270,7 +270,7 @@ export function renderRegionsParallel(
   );
 }
 
-export async function copyPngToClipboard(blob: Blob): Promise<void> {
+export async function copyPngToClipboard(blob: Blob | Promise<Blob>): Promise<void> {
   if (!navigator.clipboard?.write) {
     throw new Error('当前浏览器环境不支持图片剪贴板写入。');
   }

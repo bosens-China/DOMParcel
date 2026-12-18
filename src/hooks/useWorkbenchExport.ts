@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
 import { renderFullPng } from '@/lib/full-png-export';
@@ -15,7 +15,9 @@ import {
 import type { ImageExportFormat, SliceSegment } from '@/lib/types';
 import { buildSlicesZip, type ZipFileEntry } from '@/lib/zip-export';
 
-export type ExportTaskKind = 'idle' | 'zip' | 'pdf-multi' | 'pdf-single' | 'full-png';
+export type ExportTaskKind = 'idle' | 'zip' | 'pdf-multi' | 'pdf-single' | 'full-png' | 'copy-full';
+
+const FULL_COPY_FEEDBACK_MS = 2200;
 
 interface UseWorkbenchExportParams {
   data: WorkbenchLoadedData;
@@ -50,14 +52,28 @@ export function useWorkbenchExport({
   });
   const [busySliceIndex, setBusySliceIndex] = useState<number | null>(null);
   const [exportTask, setExportTask] = useState<ExportTaskKind>('idle');
+  const [fullCopiedKey, setFullCopiedKey] = useState<string | null>(null);
+  const fullCopiedTimerRef = useRef<number | null>(null);
 
   const copiedIndexes: ReadonlySet<number> =
     copiedRecord.revision === revision ? copiedRecord.indexes : EMPTY_SET;
+  const currentCropKey = `${revision}:${Math.round(cropTop)}:${Math.round(cropBottom)}`;
+  const isFullImageCopied = fullCopiedKey === currentCropKey;
+
+  useEffect(
+    () => () => {
+      if (fullCopiedTimerRef.current !== null) {
+        window.clearTimeout(fullCopiedTimerRef.current);
+        fullCopiedTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   const { pixelWidth, pixelHeight } = data.capture;
 
   async function copySlice(slice: SliceSegment) {
-    if (busySliceIndex !== null) return;
+    if (busySliceIndex !== null || exportTask === 'copy-full') return;
     setBusySliceIndex(slice.index);
     const toastId = toast.loading(`正在准备切片 #${slice.index + 1}...`);
     try {
@@ -255,6 +271,67 @@ export function useWorkbenchExport({
     }
   }
 
+  async function copyFullImage() {
+    if (exportTask !== 'idle' || busySliceIndex !== null) return;
+    if (!navigator.clipboard?.write) {
+      toast.error('当前浏览器环境不支持图片剪贴板写入。');
+      return;
+    }
+
+    const safeStart = Math.max(0, Math.min(pixelHeight - 1, Math.round(cropTop)));
+    const safeEnd = Math.max(safeStart + 1, Math.min(pixelHeight, Math.round(cropBottom)));
+    const copiedHeight = safeEnd - safeStart;
+    const isCropped = safeStart > 0 || safeEnd < pixelHeight;
+    const copyKey = `${revision}:${safeStart}:${safeEnd}`;
+
+    setExportTask('copy-full');
+    const toastId = toast.loading('正在准备完整长图...');
+    let renderError: unknown = null;
+    try {
+      // 在用户点击手势内同步触发剪贴板写入，并将 PNG 编码 Promise 交由 ClipboardItem 解析，
+      // 避免超长图流式编码耗时导致浏览器用户激活态过期。
+      let renderedBlob: Blob | null = null;
+      const blobPromise = renderFullPng(data.tiles, { yStart: safeStart, yEnd: safeEnd }).then(
+        (blob) => {
+          renderedBlob = blob;
+          return blob;
+        },
+        (error: unknown) => {
+          renderError = error;
+          throw error;
+        },
+      );
+      void blobPromise.catch(() => undefined);
+      await copyPngToClipboard(blobPromise);
+      const blob = renderedBlob ?? (await blobPromise);
+
+      if (fullCopiedTimerRef.current !== null) {
+        window.clearTimeout(fullCopiedTimerRef.current);
+      }
+      setFullCopiedKey(copyKey);
+      fullCopiedTimerRef.current = window.setTimeout(() => {
+        fullCopiedTimerRef.current = null;
+        setFullCopiedKey(null);
+      }, FULL_COPY_FEEDBACK_MS);
+
+      toast.success(
+        `${isCropped ? '裁剪后的完整长图' : '完整长图'}已复制（${pixelWidth}×${copiedHeight} · ${formatBytes(blob.size)}），按 ${formatShortcut('V')} 即可粘贴`,
+        { id: toastId },
+      );
+    } catch (err) {
+      const cause = renderError ?? err;
+      const message =
+        cause instanceof DOMException && cause.name === 'NotAllowedError'
+          ? '复制到剪贴板被拦截，请保持当前标签页处于前台后重试。'
+          : cause instanceof Error
+            ? cause.message
+            : '复制完整长图失败。';
+      toast.error(message, { id: toastId });
+    } finally {
+      setExportTask('idle');
+    }
+  }
+
   async function downloadFullOriginal() {
     if (exportTask !== 'idle') return;
     setExportTask('full-png');
@@ -277,7 +354,9 @@ export function useWorkbenchExport({
     copiedIndexes,
     busySliceIndex,
     exportTask,
+    isFullImageCopied,
     copySlice,
+    copyFullImage,
     downloadSlice,
     exportSlicesZip,
     exportMultiPagePdf,

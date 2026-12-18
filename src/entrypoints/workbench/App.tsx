@@ -3,6 +3,8 @@ import { useEventListener } from 'ahooks';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
+  Copy,
   ExternalLink,
   Info,
   LayoutGrid,
@@ -104,6 +106,9 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
   }
 
   const enabledSliceCount = state.slices.filter((slice) => slice.enabled).length;
+  const isCropped =
+    Math.round(state.cropTop) > 0 || Math.round(state.cropBottom) < data.capture.pixelHeight;
+  const isCopyingFullImage = exporter.exportTask === 'copy-full';
   const warnings = data.capture.warnings ?? [];
   const showWarnings = !warningsDismissed && warnings.length > 0;
   const safeOriginalUrl = isSafeHttpUrl(data.capture.url) ? data.capture.url : null;
@@ -204,6 +209,36 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
               onClick={() => openSettings('about')}
             >
               <Info className="h-4 w-4" />
+            </Button>
+          </ActionTooltip>
+
+          <ActionTooltip
+            label={
+              isCropped
+                ? '复制裁剪后的完整长图到剪贴板（未切分）'
+                : '复制完整长图到剪贴板（未切分）'
+            }
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exporter.exportTask !== 'idle' || exporter.busySliceIndex !== null}
+              onClick={() => void exporter.copyFullImage()}
+            >
+              {isCopyingFullImage ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : exporter.isFullImageCopied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {isCopyingFullImage
+                  ? '复制中...'
+                  : exporter.isFullImageCopied
+                    ? '已复制'
+                    : '复制长图'}
+              </span>
             </Button>
           </ActionTooltip>
 
