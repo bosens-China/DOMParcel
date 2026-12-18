@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.5](https://github.com/bosens-China/DOMParcel/compare/v0.1.4...v0.1.5) (2026-12-18)
+
+
+### Features
+
+* **ui:** enhance export dropdown visual separation and animation ([8fc44ea](https://github.com/bosens-China/DOMParcel/commit/8fc44ea928f8ca7c16d359135a92ca9f378f86f8))
+* **workbench:** add full-length cropped image copy to clipboard ([6f1b5f2](https://github.com/bosens-China/DOMParcel/commit/6f1b5f26d83cbdff8fec817706dd3d62a8a2fbbf))
+
+
+### Bug Fixes
+
+* **dev:** bind WXT dev server to IPv4 127.0.0.1 ([9f01af3](https://github.com/bosens-China/DOMParcel/commit/9f01af3fc7b3e2c32a3678f30a04a768931b7d98))
+
 ## [0.1.4](https://github.com/bosens-China/DOMParcel/compare/v0.1.3...v0.1.4) (2026-12-16)
 
 
