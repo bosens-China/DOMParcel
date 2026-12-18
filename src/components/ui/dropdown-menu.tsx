@@ -7,19 +7,47 @@ export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
 export function DropdownMenuContent({
   className,
-  sideOffset = 6,
+  sideOffset = 8,
+  arrowPadding = 14,
+  showArrow = true,
+  children,
   ...props
-}: ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: ComponentProps<typeof DropdownMenuPrimitive.Content> & {
+  showArrow?: boolean;
+}) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
+        arrowPadding={arrowPadding}
         className={cn(
-          'z-50 min-w-56 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl',
+          'dropdown-panel z-50 min-w-56 origin-(--radix-dropdown-menu-content-transform-origin) rounded-xl border border-zinc-300/90 bg-popover p-1.5 text-popover-foreground shadow-[0_16px_40px_-8px_rgba(15,23,42,0.22),0_4px_14px_-2px_rgba(15,23,42,0.10)] ring-1 ring-black/5 dark:border-zinc-600/80 dark:shadow-[0_20px_48px_-8px_rgba(0,0,0,0.75),0_6px_18px_-2px_rgba(0,0,0,0.45)] dark:ring-white/10',
           className,
         )}
         {...props}
-      />
+      >
+        {children}
+        {showArrow && (
+          <DropdownMenuPrimitive.Arrow asChild width={14} height={7}>
+            <svg
+              width={14}
+              height={7}
+              viewBox="0 0 14 7"
+              preserveAspectRatio="xMidYMid meet"
+              className="overflow-visible"
+              aria-hidden="true"
+            >
+              <path d="M0 -1 L14 -1 L14 0.5 L7 7 L0 0.5 Z" className="fill-popover" />
+              <path
+                d="M0.5 0.5 L7 6.5 L13.5 0.5"
+                fill="none"
+                strokeWidth="1"
+                className="stroke-zinc-300/90 dark:stroke-zinc-600/80"
+              />
+            </svg>
+          </DropdownMenuPrimitive.Arrow>
+        )}
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   );
 }

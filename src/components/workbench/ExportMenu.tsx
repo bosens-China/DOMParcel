@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { ExportTaskKind } from '@/hooks/useWorkbenchExport';
+import { cn } from '@/lib/cn';
 import { getImageFormatMeta } from '@/lib/image-format';
 import { formatShortcut } from '@/lib/platform';
 import type { ImageExportFormat } from '@/lib/types';
@@ -33,7 +34,7 @@ interface ExportMenuProps {
 }
 
 const HOVER_OPEN_DELAY_MS = 100;
-const HOVER_CLOSE_DELAY_MS = 160;
+const HOVER_CLOSE_DELAY_MS = 180;
 const HOVER_CLICK_GUARD_MS = 350;
 
 export function ExportMenu({
@@ -50,7 +51,20 @@ export function ExportMenu({
   const closeTimerRef = useRef<number | null>(null);
   const openedByHoverAtRef = useRef<number>(0);
 
-  const isBusy = exportTask !== 'idle';
+  const isAnyTaskBusy = exportTask !== 'idle';
+  const [prevBusy, setPrevBusy] = useState(isAnyTaskBusy);
+  if (isAnyTaskBusy !== prevBusy) {
+    setPrevBusy(isAnyTaskBusy);
+    if (isAnyTaskBusy) {
+      setOpen(false);
+    }
+  }
+  const isExportBusy =
+    exportTask === 'pdf-multi' ||
+    exportTask === 'pdf-single' ||
+    exportTask === 'zip' ||
+    exportTask === 'full-png';
+  const isMenuOpen = open && !isAnyTaskBusy;
   const pdfShortcut = formatShortcut('E');
   const zipShortcut = formatShortcut('S');
   const formatLabel = getImageFormatMeta(imageFormat).shortLabel;
@@ -78,7 +92,7 @@ export function ExportMenu({
   }
 
   function handleMouseEnter() {
-    if (isBusy) return;
+    if (isAnyTaskBusy) return;
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
@@ -103,6 +117,7 @@ export function ExportMenu({
   }
 
   function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen && isAnyTaskBusy) return;
     // 刚因悬停展开时紧接着点击按钮，不让点击把菜单反手关掉
     if (!nextOpen && Date.now() - openedByHoverAtRef.current < HOVER_CLICK_GUARD_MS) {
       return;
@@ -110,20 +125,45 @@ export function ExportMenu({
     setOpen(nextOpen);
   }
 
+  useEffect(() => {
+    if (!isAnyTaskBusy) return;
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, [isAnyTaskBusy]);
+
   useEffect(() => () => clearTimers(), []);
 
   return (
     <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
-      <DropdownMenu open={open} onOpenChange={handleOpenChange} modal={false}>
+      <DropdownMenu open={isMenuOpen} onOpenChange={handleOpenChange} modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" disabled={isBusy}>
-            {isBusy ? (
+          <Button
+            size="sm"
+            disabled={isAnyTaskBusy}
+            className={cn(
+              isMenuOpen && 'bg-primary/90 ring-2 ring-primary/35 ring-offset-1 ring-offset-card',
+            )}
+          >
+            {isExportBusy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
             <span>{busyLabel}</span>
-            {!isBusy && <ChevronDown className="h-3.5 w-3.5 opacity-80" />}
+            {!isExportBusy && (
+              <ChevronDown
+                className={cn(
+                  'h-3.5 w-3.5 opacity-85 transition-transform duration-150',
+                  isMenuOpen && 'rotate-180 opacity-100',
+                )}
+              />
+            )}
           </Button>
         </DropdownMenuTrigger>
 
