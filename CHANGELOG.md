@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/bosens-China/DOMParcel/compare/v0.1.5...v0.1.6) (2026-12-21)
+
+
+### Features
+
+* **shortcuts:** keep global shortcuts only and add direct settings rebinding ([dad9109](https://github.com/bosens-China/DOMParcel/commit/dad910983366d6a88ac436ad9e30438c810a9abd))
+
 ## [0.1.5](https://github.com/bosens-China/DOMParcel/compare/v0.1.4...v0.1.5) (2026-12-18)
 
 
