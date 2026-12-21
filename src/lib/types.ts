@@ -89,6 +89,7 @@ export type RuntimeRequest =
   | { type: 'GET_CAPTURE_STATUS' }
   | { type: 'OPEN_WORKBENCH'; captureId: string }
   | { type: 'OPEN_SETTINGS'; tab?: SettingsTabId }
+  | { type: 'OPEN_SHORTCUTS_SETTINGS' }
   | { type: 'PROXY_FETCH_ASSET'; url: string }
   | { type: 'REFRESH_CONTEXT_MENUS' }
   | { type: 'REPORT_CAPTURE_PROGRESS'; message: string };

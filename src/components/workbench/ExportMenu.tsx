@@ -20,7 +20,6 @@ import {
 import type { ExportTaskKind } from '@/hooks/useWorkbenchExport';
 import { cn } from '@/lib/cn';
 import { getImageFormatMeta } from '@/lib/image-format';
-import { formatShortcut } from '@/lib/platform';
 import type { ImageExportFormat } from '@/lib/types';
 
 interface ExportMenuProps {
@@ -65,8 +64,6 @@ export function ExportMenu({
     exportTask === 'zip' ||
     exportTask === 'full-png';
   const isMenuOpen = open && !isAnyTaskBusy;
-  const pdfShortcut = formatShortcut('E');
-  const zipShortcut = formatShortcut('S');
   const formatLabel = getImageFormatMeta(imageFormat).shortLabel;
 
   const busyLabel =
@@ -184,12 +181,7 @@ export function ExportMenu({
           >
             <FileDown className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold">高清多页 PDF（推荐）</span>
-                <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                  {pdfShortcut}
-                </kbd>
-              </div>
+              <div className="font-semibold">高清多页 PDF（推荐）</div>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 复用当前 {enabledSliceCount} 个切片，每页 1 张高清图
               </p>
@@ -223,12 +215,7 @@ export function ExportMenu({
           >
             <Archive className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold">全部切片打包（ZIP）</span>
-                <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                  {zipShortcut}
-                </kbd>
-              </div>
+              <div className="font-semibold">全部切片打包（ZIP）</div>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 {enabledSliceCount} 张 {formatLabel} 打包为 1 个压缩包
               </p>

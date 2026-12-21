@@ -3,27 +3,21 @@ import { useInterval } from 'ahooks';
 import {
   AlertCircle,
   Camera,
-  Clock,
-  ExternalLink,
   Info,
   Loader2,
   Moon,
-  RefreshCw,
   Scissors,
   Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ActionTooltip } from '@/components/ui/tooltip';
-import { useCaptureShortcut } from '@/hooks/useCaptureShortcut';
+import { openShortcutsSettings, useExtensionShortcuts } from '@/hooks/useExtensionShortcuts';
 import { useTheme } from '@/hooks/useTheme';
-import { formatRelativeTime } from '@/lib/platform';
 import { SLICE_PRESETS } from '@/lib/slicing';
 import {
-  CAPTURE_RETENTION_DAYS,
   DEFAULT_PREFERENCES,
   listCaptureSummaries,
   loadPreferences,
@@ -37,12 +31,13 @@ import type {
   SlicePresetId,
   UserPreferences,
 } from '@/lib/types';
+import { RecentCapturesSection } from './RecentCapturesSection';
 
 const QUICK_PRESETS: readonly SlicePresetId[] = ['conservative', 'chatgpt', 'original'];
 
 export function App() {
   const { resolvedTheme, toggleLightDark } = useTheme();
-  const captureShortcut = useCaptureShortcut();
+  const { capture: captureShortcut } = useExtensionShortcuts();
 
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [recent, setRecent] = useState<CaptureSummary[]>([]);
@@ -193,6 +188,16 @@ export function App() {
     }
   }
 
+  async function handleOpenShortcutsSettings() {
+    setErrorMessage(null);
+    const result = await openShortcutsSettings();
+    if (!result.ok) {
+      setErrorMessage(result.error);
+      return;
+    }
+    window.close();
+  }
+
   return (
     <div className="w-[332px] p-3.5 text-sm select-none">
       <header className="mb-3 flex items-center justify-between gap-2">
@@ -269,10 +274,30 @@ export function App() {
               )}
             </Button>
 
-            <ActionTooltip label={`快捷键 ${captureShortcut}`}>
-              <Badge variant="outline" className="h-8 px-2 font-mono">
-                {captureShortcut}
-              </Badge>
+            <ActionTooltip
+              label={
+                captureShortcut.assigned
+                  ? `快捷键 ${captureShortcut.key}（点击前往修改）`
+                  : '浏览器未自动分配快捷键，点击前往设置'
+              }
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={
+                  captureShortcut.assigned
+                    ? `修改生成长图快捷键（当前 ${captureShortcut.key}）`
+                    : '前往浏览器绑定生成长图快捷键'
+                }
+                onClick={() => void handleOpenShortcutsSettings()}
+                className={
+                  captureShortcut.assigned
+                    ? 'shrink-0 px-2 font-mono text-xs'
+                    : 'shrink-0 border-dashed px-2 text-xs text-muted-foreground hover:text-foreground'
+                }
+              >
+                {captureShortcut.assigned ? captureShortcut.key : '设快捷键'}
+              </Button>
             </ActionTooltip>
           </div>
 
@@ -312,60 +337,16 @@ export function App() {
         </div>
       </section>
 
-      <section>
-        <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
-          <div className="flex items-center gap-1.5 font-medium">
-            <Clock className="h-3.5 w-3.5" />
-            <span>最近截图</span>
-          </div>
-          <span className="text-[11px]">保留 {CAPTURE_RETENTION_DAYS} 天</span>
-        </div>
-
-        {loadingList ? (
-          <div className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
-            读取中...
-          </div>
-        ) : listError ? (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
-            <span>{listError}</span>
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => {
-                setLoadingList(true);
-                setReloadTick((t) => t + 1);
-              }}
-            >
-              <RefreshCw className="h-3 w-3" />
-              <span>重试</span>
-            </Button>
-          </div>
-        ) : recent.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
-            暂无缓存截图
-          </div>
-        ) : (
-          <ul className="space-y-1.5">
-            {recent.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenRecent(item.id)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-left transition-colors hover:border-primary"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-foreground">{item.title}</div>
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">
-                      {item.pixelWidth}×{item.pixelHeight} · {formatRelativeTime(item.capturedAt)}
-                    </div>
-                  </div>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <RecentCapturesSection
+        loading={loadingList}
+        error={listError}
+        items={recent}
+        onRetry={() => {
+          setLoadingList(true);
+          setReloadTick((t) => t + 1);
+        }}
+        onOpenRecent={(captureId) => void handleOpenRecent(captureId)}
+      />
     </div>
   );
 }

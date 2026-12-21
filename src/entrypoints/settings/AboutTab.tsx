@@ -1,20 +1,22 @@
 import { ExternalLink, Heart, Keyboard, ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useExtensionShortcuts } from '@/hooks/useCaptureShortcut';
-import { formatShortcut } from '@/lib/platform';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { openShortcutsSettings, useExtensionShortcuts } from '@/hooks/useExtensionShortcuts';
+import { cn } from '@/lib/cn';
 import { CAPTURE_RETENTION_DAYS } from '@/lib/storage';
 
 const REPO_URL = 'https://github.com/bosens-China/DOMParcel';
 const HOMEPAGE_URL = 'https://bosens-China.github.io/DOMParcel/';
 const PRIVACY_URL = 'https://bosens-China.github.io/DOMParcel/privacy.html';
 
-function getExtensionVersion(): string {
+function getExtensionVersion(): string | null {
   try {
-    return browser.runtime.getManifest().version;
+    return browser.runtime.getManifest().version ?? null;
   } catch {
-    return '0.1.0';
+    return null;
   }
 }
 
@@ -23,13 +25,18 @@ export function AboutTab() {
   const extShortcuts = useExtensionShortcuts();
 
   const shortcuts = [
-    { label: '基于 HTML 生成当前页长图', key: extShortcuts.capture },
-    { label: '一键粘贴最近长图切片', key: extShortcuts.pasteSlices },
-    { label: '一键粘贴最近长图 PDF', key: extShortcuts.pastePdf },
-    { label: '导出高清多页 PDF', key: formatShortcut('E') },
-    { label: '全部切片打包 ZIP', key: formatShortcut('S') },
-    { label: '复制当前选中切片', key: formatShortcut('C') },
+    { label: '生成当前页长图', state: extShortcuts.capture },
+    { label: '一键粘贴最近长图切片', state: extShortcuts.pasteSlices },
+    { label: '一键粘贴最近长图 PDF', state: extShortcuts.pastePdf },
   ];
+  const hasUnassignedShortcut = shortcuts.some((item) => !item.state.assigned);
+
+  async function handleOpenShortcutsSettings() {
+    const result = await openShortcutsSettings();
+    if (!result.ok) {
+      toast.error(result.error);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -40,7 +47,7 @@ export function AboutTab() {
               <Heart className="h-4 w-4 text-rose-500" />
               <span>项目初衷</span>
             </CardTitle>
-            <Badge>v{version}</Badge>
+            {version && <Badge>v{version}</Badge>}
           </div>
           <CardDescription>为什么做 DOMParcel</CardDescription>
         </CardHeader>
@@ -81,23 +88,56 @@ export function AboutTab() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Keyboard className="h-4 w-4 text-primary" />
-            <span>当前平台快捷键</span>
-          </CardTitle>
-          <CardDescription>已按你当前浏览器设置与操作系统自动适配按键</CardDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <Keyboard className="h-4 w-4 text-primary" />
+              <span>快捷键</span>
+            </CardTitle>
+            <Button variant="outline" size="xs" onClick={() => void handleOpenShortcutsSettings()}>
+              <span>修改快捷键</span>
+              <ExternalLink className="h-3 w-3" />
+            </Button>
+          </div>
+          <CardDescription>
+            {hasUnassignedShortcut
+              ? '有快捷键因冲突或覆盖升级未自动生效，点击「修改快捷键」或下方「去绑定」即可前往浏览器设置'
+              : '已读取当前浏览器快捷键绑定，点击「修改快捷键」可随时调整'}
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="space-y-2">
             {shortcuts.map((item) => (
               <div
                 key={item.label}
-                className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
               >
                 <span className="text-muted-foreground">{item.label}</span>
-                <kbd className="rounded bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground shadow-2xs ring-1 ring-border">
-                  {item.key}
-                </kbd>
+                <ActionTooltip
+                  label={
+                    item.state.assigned
+                      ? '点击前往浏览器修改快捷键'
+                      : '浏览器未自动分配，点击前往绑定快捷键'
+                  }
+                >
+                  <button
+                    type="button"
+                    aria-label={
+                      item.state.assigned
+                        ? `修改「${item.label}」快捷键（当前 ${item.state.key}）`
+                        : `前往浏览器绑定「${item.label}」快捷键`
+                    }
+                    onClick={() => void handleOpenShortcutsSettings()}
+                    className={cn(
+                      'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                      item.state.assigned
+                        ? 'bg-card font-mono text-foreground shadow-2xs ring-1 ring-border hover:ring-primary'
+                        : 'border border-dashed border-primary/50 bg-card text-primary hover:bg-primary/10',
+                    )}
+                  >
+                    <span>{item.state.assigned ? item.state.key : '去绑定'}</span>
+                    {!item.state.assigned && <ExternalLink className="h-3 w-3" />}
+                  </button>
+                </ActionTooltip>
               </div>
             ))}
           </div>

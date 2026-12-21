@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  formatRelativeTime,
-  formatShortcut,
-  isMacPlatform,
-  matchesPrimaryShortcut,
-} from './platform';
+import { type CommandShortcutState, resolveCommandShortcut } from '@/hooks/useExtensionShortcuts';
+import { formatRelativeTime, formatShortcut, isMacPlatform } from './platform';
 import { CAPTURE_RETENTION_MS, isCaptureExpired } from './storage';
 
 describe('platform & retention', () => {
@@ -18,14 +14,34 @@ describe('platform & retention', () => {
     expect(formatShortcut('S', { alt: true, shift: true, mac: false })).toBe('Alt+Shift+S');
   });
 
-  it('matches primary keyboard shortcuts cleanly per platform', () => {
-    const macEvent = { key: 'e', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false };
-    const winEvent = { key: 'E', metaKey: false, ctrlKey: true, altKey: false, shiftKey: false };
+  it('resolves browser command shortcuts and marks empty ones as unassigned', () => {
+    const fallback: CommandShortcutState = { key: '⌥⇧S', assigned: true };
 
-    expect(matchesPrimaryShortcut(macEvent, 'e', { mac: true })).toBe(true);
-    expect(matchesPrimaryShortcut(macEvent, 'e', { mac: false })).toBe(false);
-    expect(matchesPrimaryShortcut(winEvent, 'e', { mac: false })).toBe(true);
-    expect(matchesPrimaryShortcut(winEvent, 'e', { mac: true })).toBe(false);
+    expect(
+      resolveCommandShortcut(
+        [{ name: 'capture-full-page', shortcut: '⌥⇧S' }],
+        'capture-full-page',
+        fallback,
+      ),
+    ).toEqual({ key: '⌥⇧S', assigned: true });
+
+    expect(
+      resolveCommandShortcut(
+        [{ name: 'capture-full-page', shortcut: '' }],
+        'capture-full-page',
+        fallback,
+      ),
+    ).toEqual({ key: null, assigned: false });
+
+    expect(
+      resolveCommandShortcut(
+        [{ name: 'capture-full-page', shortcut: '   ' }],
+        'capture-full-page',
+        fallback,
+      ),
+    ).toEqual({ key: null, assigned: false });
+
+    expect(resolveCommandShortcut([], 'capture-full-page', fallback)).toEqual(fallback);
   });
 
   it('enforces 7-day capture retention expiration boundary', () => {

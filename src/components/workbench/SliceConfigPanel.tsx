@@ -1,10 +1,11 @@
-import { ClipboardPaste, RotateCcw, Scissors, SlidersHorizontal } from 'lucide-react';
+import { ClipboardPaste, ExternalLink, RotateCcw, Scissors, SlidersHorizontal } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { ActionTooltip } from '@/components/ui/tooltip';
-import { useExtensionShortcuts } from '@/hooks/useCaptureShortcut';
+import { openShortcutsSettings, useExtensionShortcuts } from '@/hooks/useExtensionShortcuts';
 import { cn } from '@/lib/cn';
 import { getImageFormatMeta, IMAGE_FORMAT_OPTIONS } from '@/lib/image-format';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE, SLICE_PRESETS } from '@/lib/slicing';
@@ -42,6 +43,15 @@ export function SliceConfigPanel({
   onApplySuggestedCrop,
 }: SliceConfigPanelProps) {
   const shortcuts = useExtensionShortcuts();
+  const hasUnassignedPasteShortcut =
+    !shortcuts.pasteSlices.assigned || !shortcuts.pastePdf.assigned;
+
+  async function handleOpenShortcutsSettings() {
+    const result = await openShortcutsSettings();
+    if (!result.ok) {
+      toast.error(result.error);
+    }
+  }
 
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-card">
@@ -198,20 +208,47 @@ export function SliceConfigPanel({
               <strong className="font-medium text-foreground">右键 → DOMParcel</strong>{' '}
               即可一键粘贴全部切片或高清多页 PDF，也可直接按快捷键：
             </p>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span>粘贴最近全部切片</span>
-                <kbd className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground ring-1 ring-border">
-                  {shortcuts.pasteSlices}
-                </kbd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span>粘贴最近高清 PDF</span>
-                <kbd className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground ring-1 ring-border">
-                  {shortcuts.pastePdf}
-                </kbd>
-              </div>
+            <div className="space-y-1.5">
+              {[
+                { label: '粘贴最近全部切片', state: shortcuts.pasteSlices },
+                { label: '粘贴最近高清 PDF', state: shortcuts.pastePdf },
+              ].map((item) => (
+                <div key={item.label} className="flex items-center justify-between gap-2">
+                  <span>{item.label}</span>
+                  <ActionTooltip
+                    label={
+                      item.state.assigned
+                        ? '点击前往浏览器修改快捷键'
+                        : '浏览器未自动分配，点击前往绑定快捷键'
+                    }
+                  >
+                    <button
+                      type="button"
+                      aria-label={
+                        item.state.assigned
+                          ? `修改「${item.label}」快捷键（当前 ${item.state.key}）`
+                          : `前往浏览器绑定「${item.label}」快捷键`
+                      }
+                      onClick={() => void handleOpenShortcutsSettings()}
+                      className={cn(
+                        'inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                        item.state.assigned
+                          ? 'bg-card font-mono text-foreground ring-1 ring-border hover:ring-primary'
+                          : 'border border-dashed border-primary/50 bg-card/80 text-primary hover:bg-primary/10',
+                      )}
+                    >
+                      <span>{item.state.assigned ? item.state.key : '去绑定'}</span>
+                      {!item.state.assigned && <ExternalLink className="h-2.5 w-2.5" />}
+                    </button>
+                  </ActionTooltip>
+                </div>
+              ))}
             </div>
+            {hasUnassignedPasteShortcut && (
+              <p className="text-[10px] text-muted-foreground/90">
+                若快捷键因冲突或升级未自动生效，点「去绑定」即可在浏览器中重新设置。
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>

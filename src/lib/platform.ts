@@ -31,25 +31,6 @@ export function formatShortcut(
   return mac ? parts.join('') : parts.join('+');
 }
 
-export function matchesPrimaryShortcut(
-  event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
-  targetKey: string,
-  options?: { shift?: boolean; mac?: boolean },
-): boolean {
-  const mac = options?.mac ?? isMacPlatform();
-  const primaryPressed = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!primaryPressed || event.altKey) return false;
-  if (Boolean(options?.shift) !== event.shiftKey) return false;
-  return event.key.toLowerCase() === targetKey.toLowerCase();
-}
-
-export function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-}
-
 export function sanitizeFilename(raw: string, fallback = 'domparcel-capture'): string {
   const cleaned = raw
     .replace(/[<>:"/\\|?*]+/g, ' ')

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useEventListener } from 'ahooks';
 import {
   AlertCircle,
   AlertTriangle,
@@ -31,7 +30,7 @@ import { useWorkbenchCapture, type WorkbenchLoadedData } from '@/hooks/useWorkbe
 import { useWorkbenchExport } from '@/hooks/useWorkbenchExport';
 import { useWorkbenchState } from '@/hooks/useWorkbenchState';
 import { isSafeHttpUrl } from '@/lib/html-capture-utils';
-import { formatBytes, isEditableElement, matchesPrimaryShortcut } from '@/lib/platform';
+import { formatBytes } from '@/lib/platform';
 import { MIN_SLICE_HEIGHT_PX } from '@/lib/slicing';
 import type { RuntimeResponse, SettingsTabId } from '@/lib/types';
 
@@ -62,34 +61,6 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
     pdfPageWidthPt: state.pdfPageWidthPt,
     pdfMarginPt: state.pdfMarginPt,
     revision: state.revision,
-  });
-
-  useEventListener('keydown', (event: KeyboardEvent) => {
-    if (event.repeat || isEditableElement(event.target)) return;
-
-    if (matchesPrimaryShortcut(event, 'e')) {
-      event.preventDefault();
-      void exporter.exportMultiPagePdf();
-      return;
-    }
-
-    if (matchesPrimaryShortcut(event, 's')) {
-      event.preventDefault();
-      void exporter.exportSlicesZip();
-      return;
-    }
-
-    if (matchesPrimaryShortcut(event, 'c')) {
-      const selectionText = window.getSelection()?.toString() ?? '';
-      if (selectionText.length > 0) return;
-      const target =
-        (state.activeSliceIndex !== null ? state.slices[state.activeSliceIndex] : undefined) ??
-        state.slices.find((s) => s.enabled);
-      if (target) {
-        event.preventDefault();
-        void exporter.copySlice(target);
-      }
-    }
   });
 
   function openSettings(tab: SettingsTabId) {

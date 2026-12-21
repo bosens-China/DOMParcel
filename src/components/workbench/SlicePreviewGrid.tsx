@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
-import { formatShortcut } from '@/lib/platform';
 import { drawPlannedSegmentsToContext, type LoadedCaptureTile } from '@/lib/renderer';
 import { isSliceAiClear } from '@/lib/slicing';
 import { planTileSliceDraws } from '@/lib/tile-layout';
@@ -91,8 +90,6 @@ export function SlicePreviewGrid({
   onDownloadSlice,
 }: SlicePreviewGridProps) {
   const enabledCount = slices.filter((item) => item.enabled).length;
-  const copyShortcut = formatShortcut('C');
-  const pasteShortcut = formatShortcut('V');
   const anySliceBusy = busySliceIndex !== null;
 
   return (
@@ -105,13 +102,8 @@ export function SlicePreviewGrid({
           </Badge>
         </div>
         <p className="text-xs text-muted-foreground">
-          单张切片按{' '}
-          <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{copyShortcut}</kbd>{' '}
-          复制后按{' '}
-          <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
-            {pasteShortcut}
-          </kbd>{' '}
-          粘贴；全部切片或 PDF 可在 AI 对话页右键或按快捷键一键粘贴，或点右上角「导出」
+          点卡片右上角可复制单张切片；全部切片或高清多页 PDF 可在 AI
+          对话页右键或按快捷键一键粘贴，也可点右上角「导出」
         </p>
       </div>
 

@@ -14,6 +14,9 @@ import type {
 
 const PROXY_TIMEOUT_MS = 15_000;
 const MAX_PROXY_ASSET_BYTES = 20 * 1024 * 1024;
+const CHROME_SHORTCUTS_URL = 'chrome://extensions/shortcuts';
+const SHORTCUTS_TAB_URL_PATTERN =
+  /^(?:chrome|edge|brave):\/\/extensions\/shortcuts\/?(?:[?#].*)?$/i;
 
 let activeProgress: CaptureProgress = { status: 'idle' };
 let isCapturing = false;
@@ -39,6 +42,23 @@ async function openSettingsTab(tab: SettingsTabId = 'general'): Promise<void> {
   }
 
   await browser.tabs.create({ url: targetUrl });
+}
+
+async function openShortcutsSettingsTab(): Promise<void> {
+  const existingTabs = await browser.tabs.query({});
+  const matched = existingTabs.find(
+    (item) => typeof item.url === 'string' && SHORTCUTS_TAB_URL_PATTERN.test(item.url),
+  );
+
+  if (matched?.id !== undefined) {
+    await browser.tabs.update(matched.id, { active: true });
+    if (matched.windowId !== undefined) {
+      await browser.windows.update(matched.windowId, { focused: true });
+    }
+    return;
+  }
+
+  await browser.tabs.create({ url: CHROME_SHORTCUTS_URL });
 }
 
 function formatCaptureError(error: unknown): string {
@@ -201,9 +221,25 @@ export default defineBackground(() => {
 
   browser.commands.onCommand.addListener((command, tab) => {
     if (command === 'capture-full-page') {
-      void runCaptureForActiveTab(
-        tab && typeof tab.id === 'number' ? { id: tab.id, url: tab.url } : undefined,
-      ).catch((err) => {
+      void (async () => {
+        let targetTab = tab && typeof tab.id === 'number' ? tab : undefined;
+        try {
+          if (!targetTab) {
+            targetTab = (await browser.tabs.query({ active: true, currentWindow: true }))[0];
+          }
+          await runCaptureForActiveTab(
+            targetTab && typeof targetTab.id === 'number'
+              ? { id: targetTab.id, url: targetTab.url }
+              : undefined,
+          );
+        } catch (err) {
+          const message = err instanceof Error ? err.message : '生成长图失败，请重试。';
+          if (typeof targetTab?.id === 'number') {
+            await notifyTabToast(targetTab.id, message, 'error', 4200);
+          }
+          console.error('[DOMParcel] Shortcut capture failed:', err);
+        }
+      })().catch((err) => {
         console.error('[DOMParcel] Shortcut capture failed:', err);
       });
       return;
@@ -293,6 +329,18 @@ export default defineBackground(() => {
             sendResponse({
               ok: false,
               error: error instanceof Error ? error.message : '无法打开设置页。',
+            }),
+          );
+        return true;
+      }
+
+      if (req.type === 'OPEN_SHORTCUTS_SETTINGS') {
+        void openShortcutsSettingsTab()
+          .then(() => sendResponse({ ok: true }))
+          .catch(() =>
+            sendResponse({
+              ok: false,
+              error: `无法自动打开快捷键设置，请手动在地址栏打开 ${CHROME_SHORTCUTS_URL}`,
             }),
           );
         return true;
