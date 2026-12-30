@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.7](https://github.com/bosens-China/DOMParcel/compare/v0.1.6...v0.1.7) (2026-12-30)
+
+
+### Features
+
+* **export:** 支持保留切片拼接复制长图与单页 PDF 并改为单图独立配置 ([241aa7c](https://github.com/bosens-China/DOMParcel/commit/241aa7caee973d92c94407e0fa9cb3ea0a610187))
+* **ui:** 统一替换为 Radix 组件库并优化缩放高亮、配置分组与对比度 ([2ac42c4](https://github.com/bosens-China/DOMParcel/commit/2ac42c454cc235ada12b28fea37139c32c84df93))
+
 ## [0.1.6](https://github.com/bosens-China/DOMParcel/compare/v0.1.5...v0.1.6) (2026-12-21)
 
 
