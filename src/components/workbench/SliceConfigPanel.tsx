@@ -1,13 +1,12 @@
-import { ClipboardPaste, ExternalLink, RotateCcw, Scissors, SlidersHorizontal } from 'lucide-react';
+import { ClipboardPaste, RotateCcw, Scissors, Settings, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { NativeSelect } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { ShortcutKeyButton } from '@/components/ui/shortcut-key-button';
 import { ActionTooltip } from '@/components/ui/tooltip';
+import { SliceAdvancedSection } from '@/components/workbench/SliceAdvancedSection';
 import { openShortcutsSettings, useExtensionShortcuts } from '@/hooks/useExtensionShortcuts';
-import { cn } from '@/lib/cn';
-import { getImageFormatMeta, IMAGE_FORMAT_OPTIONS } from '@/lib/image-format';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE, SLICE_PRESETS } from '@/lib/slicing';
 import type { ImageExportFormat, SlicePresetId } from '@/lib/types';
 
@@ -17,6 +16,7 @@ interface SliceConfigPanelProps {
   imageFormat: ImageExportFormat;
   pdfPageWidthPt: number;
   pdfMarginPt: number;
+  differsFromGlobalDefaults: boolean;
   onChangePreset: (preset: SlicePresetId) => void;
   onChangeCustomMaxEdge: (value: number) => void;
   onChangeImageFormat: (format: ImageExportFormat) => void;
@@ -25,6 +25,8 @@ interface SliceConfigPanelProps {
   onResetCuts: () => void;
   onResetCrop: () => void;
   onApplySuggestedCrop?: () => void;
+  onSaveAsGlobalDefaults: () => void;
+  onOpenGlobalSettings: () => void;
 }
 
 export function SliceConfigPanel({
@@ -33,6 +35,7 @@ export function SliceConfigPanel({
   imageFormat,
   pdfPageWidthPt,
   pdfMarginPt,
+  differsFromGlobalDefaults,
   onChangePreset,
   onChangeCustomMaxEdge,
   onChangeImageFormat,
@@ -41,10 +44,12 @@ export function SliceConfigPanel({
   onResetCuts,
   onResetCrop,
   onApplySuggestedCrop,
+  onSaveAsGlobalDefaults,
+  onOpenGlobalSettings,
 }: SliceConfigPanelProps) {
   const shortcuts = useExtensionShortcuts();
   const hasUnassignedPasteShortcut =
-    !shortcuts.pasteSlices.assigned || !shortcuts.pastePdf.assigned;
+    shortcuts.loaded && (!shortcuts.pasteSlices.assigned || !shortcuts.pastePdf.assigned);
 
   async function handleOpenShortcutsSettings() {
     const result = await openShortcutsSettings();
@@ -55,17 +60,49 @@ export function SliceConfigPanel({
 
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-card">
-      <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-            <CardTitle className="flex items-center gap-1.5 text-xs">
+      <div className="flex flex-col gap-2 border-b border-border bg-muted/35 px-4 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">修改仅作用于当前长图</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="h-6 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+            onClick={onOpenGlobalSettings}
+          >
+            <Settings className="h-3.5 w-3.5" />
+            <span>全局默认设置</span>
+          </Button>
+        </div>
+
+        {differsFromGlobalDefaults && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-accent/50 px-2.5 py-1.5">
+            <span className="text-xs text-accent-foreground">与全局默认不同</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-6 border-primary/30 bg-card px-2 text-xs text-foreground hover:bg-muted"
+              onClick={onSaveAsGlobalDefaults}
+            >
+              存为全局默认
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col overflow-y-auto">
+        <section className="flex flex-col gap-3 border-b border-border p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
               <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
               <span>AI 切片清晰度</span>
-            </CardTitle>
+            </h2>
 
             <div className="flex items-center gap-1">
               <ActionTooltip label="按当前上限重新均匀切分">
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon-sm"
                   aria-label="重新均匀切片"
@@ -77,6 +114,7 @@ export function SliceConfigPanel({
 
               <ActionTooltip label="恢复完整页面首尾裁剪">
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon-sm"
                   aria-label="还原首尾裁剪"
@@ -86,171 +124,119 @@ export function SliceConfigPanel({
                 </Button>
               </ActionTooltip>
             </div>
-          </CardHeader>
+          </div>
 
-          <CardContent className="space-y-1.5 pt-0">
-            {onApplySuggestedCrop && (
-              <ActionTooltip label="应用后可还原首尾裁剪">
-                <Button size="sm" variant="outline" onClick={onApplySuggestedCrop}>
-                  按建议裁剪底部
-                </Button>
-              </ActionTooltip>
-            )}
-            {SLICE_PRESETS.map((item) => {
-              const active = preset === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onChangePreset(item.id)}
-                  className={cn(
-                    'flex w-full cursor-pointer flex-col rounded-lg border px-2.5 py-2 text-left transition-colors',
-                    active ? 'border-primary bg-accent/60' : 'border-border hover:bg-muted/60',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'text-xs font-semibold',
-                      active ? 'text-accent-foreground' : 'text-foreground',
-                    )}
-                  >
-                    {item.label}
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-muted-foreground">
-                    {item.description}
-                  </span>
-                </button>
-              );
-            })}
-
-            {preset === 'custom' && (
-              <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-2">
-                <span className="text-xs text-muted-foreground">长边上限 (px)</span>
-                <NumericInput
-                  ariaLabel="自定义切片长边上限"
-                  min={MIN_CUSTOM_MAX_EDGE}
-                  max={MAX_CUSTOM_MAX_EDGE}
-                  step={64}
-                  value={customMaxEdge}
-                  onCommit={onChangeCustomMaxEdge}
-                  className="ml-auto w-24 text-right"
-                />
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-xs">导出参数</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-0">
-            <label className="block">
-              <span className="mb-1 block text-[11px] text-muted-foreground">切片图片格式</span>
-              <NativeSelect
-                aria-label="切片图片格式"
-                value={imageFormat}
-                onChange={(e) => onChangeImageFormat(e.target.value as ImageExportFormat)}
+          {onApplySuggestedCrop && (
+            <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-2.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full"
+                onClick={onApplySuggestedCrop}
               >
-                {IMAGE_FORMAT_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.optionLabel}
-                  </option>
-                ))}
-              </NativeSelect>
-              <span className="mt-1.5 block text-[11px] leading-relaxed text-muted-foreground">
-                {getImageFormatMeta(imageFormat).hint}
-              </span>
-            </label>
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className="mb-1 block text-[11px] text-muted-foreground">PDF 宽 (pt)</span>
-                <NumericInput
-                  ariaLabel="PDF 页面宽度"
-                  min={200}
-                  max={4000}
-                  step={10}
-                  value={pdfPageWidthPt}
-                  onCommit={onChangePdfPageWidth}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-[11px] text-muted-foreground">PDF 边距 (pt)</span>
-                <NumericInput
-                  ariaLabel="PDF 页面边距"
-                  min={0}
-                  max={120}
-                  step={4}
-                  value={pdfMarginPt}
-                  onCommit={onChangePdfMargin}
-                />
-              </label>
+                裁剪底部留白
+              </Button>
+              <p className="text-xs text-muted-foreground">可点上方「还原首尾裁剪」撤销</p>
             </div>
+          )}
 
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              切割线同时作用于「切片预览」、ZIP 压缩包与高清多页 PDF，调好一次即可直接导出。
-            </p>
-          </CardContent>
-        </Card>
+          <RadioGroup
+            value={preset}
+            onValueChange={(value) => onChangePreset(value as SlicePresetId)}
+            aria-label="AI 切片清晰度"
+            className="gap-2"
+          >
+            {SLICE_PRESETS.map((item) => (
+              <RadioGroupItem
+                key={item.id}
+                value={item.id}
+                variant="card"
+                className="rounded-lg px-3 py-2"
+              >
+                <span className="text-xs font-semibold text-foreground group-data-[state=checked]:text-accent-foreground">
+                  {item.label}
+                </span>
+                <span className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  {item.description}
+                </span>
+              </RadioGroupItem>
+            ))}
+          </RadioGroup>
 
-        <Card className="border-primary/25 bg-accent/35">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-1.5 text-xs">
-              <ClipboardPaste className="h-3.5 w-3.5 text-primary" />
-              <span>去其他页面一键粘贴</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 pt-0 text-[11px] leading-relaxed text-muted-foreground">
-            <p>
-              切割线与裁剪会自动保存。切到 AI 对话框或任意网页输入框，
-              <strong className="font-medium text-foreground">右键 → DOMParcel</strong>{' '}
-              即可一键粘贴全部切片或高清多页 PDF，也可直接按快捷键：
-            </p>
-            <div className="space-y-1.5">
-              {[
-                { label: '粘贴最近全部切片', state: shortcuts.pasteSlices },
-                { label: '粘贴最近高清 PDF', state: shortcuts.pastePdf },
-              ].map((item) => (
-                <div key={item.label} className="flex items-center justify-between gap-2">
-                  <span>{item.label}</span>
-                  <ActionTooltip
-                    label={
+          {preset === 'custom' && (
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-2">
+              <span className="text-xs text-muted-foreground">自定义上限（px）</span>
+              <NumericInput
+                ariaLabel="自定义切片长边上限"
+                min={MIN_CUSTOM_MAX_EDGE}
+                max={MAX_CUSTOM_MAX_EDGE}
+                step={64}
+                value={customMaxEdge}
+                onCommit={onChangeCustomMaxEdge}
+                className="ml-auto w-24 text-right"
+              />
+            </div>
+          )}
+        </section>
+
+        <SliceAdvancedSection
+          imageFormat={imageFormat}
+          pdfPageWidthPt={pdfPageWidthPt}
+          pdfMarginPt={pdfMarginPt}
+          onChangeImageFormat={onChangeImageFormat}
+          onChangePdfPageWidth={onChangePdfPageWidth}
+          onChangePdfMargin={onChangePdfMargin}
+        />
+
+        <section className="flex flex-col gap-2.5 p-4 text-xs leading-relaxed text-muted-foreground">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            <ClipboardPaste className="h-3.5 w-3.5 text-primary" />
+            <span>去其他页面一键粘贴</span>
+          </h2>
+
+          <p>
+            切割线与裁剪会自动保存。切到 AI 对话框或任意网页输入框，
+            <strong className="font-medium text-foreground">右键 → DOMParcel</strong>{' '}
+            即可一键粘贴全部切片或高清多页 PDF，也可直接按快捷键：
+          </p>
+
+          <div className="flex flex-col gap-2">
+            {[
+              { label: '粘贴最近全部切片', state: shortcuts.pasteSlices },
+              { label: '粘贴最近高清 PDF', state: shortcuts.pastePdf },
+            ].map((item) => (
+              <div key={item.label} className="flex items-center justify-between gap-2">
+                <span className="text-foreground/90">{item.label}</span>
+                {shortcuts.loaded ? (
+                  <ShortcutKeyButton
+                    assigned={item.state.assigned}
+                    shortcutKey={item.state.key ?? undefined}
+                    tooltip={
                       item.state.assigned
                         ? '点击前往浏览器修改快捷键'
                         : '浏览器未自动分配，点击前往绑定快捷键'
                     }
-                  >
-                    <button
-                      type="button"
-                      aria-label={
-                        item.state.assigned
-                          ? `修改「${item.label}」快捷键（当前 ${item.state.key}）`
-                          : `前往浏览器绑定「${item.label}」快捷键`
-                      }
-                      onClick={() => void handleOpenShortcutsSettings()}
-                      className={cn(
-                        'inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                        item.state.assigned
-                          ? 'bg-card font-mono text-foreground ring-1 ring-border hover:ring-primary'
-                          : 'border border-dashed border-primary/50 bg-card/80 text-primary hover:bg-primary/10',
-                      )}
-                    >
-                      <span>{item.state.assigned ? item.state.key : '去绑定'}</span>
-                      {!item.state.assigned && <ExternalLink className="h-2.5 w-2.5" />}
-                    </button>
-                  </ActionTooltip>
-                </div>
-              ))}
-            </div>
-            {hasUnassignedPasteShortcut && (
-              <p className="text-[10px] text-muted-foreground/90">
-                若快捷键因冲突或升级未自动生效，点「去绑定」即可在浏览器中重新设置。
-              </p>
-            )}
-          </CardContent>
-        </Card>
+                    aria-label={
+                      item.state.assigned
+                        ? `修改「${item.label}」快捷键（当前 ${item.state.key}）`
+                        : `前往浏览器绑定「${item.label}」快捷键`
+                    }
+                    onClick={() => void handleOpenShortcutsSettings()}
+                  />
+                ) : (
+                  <span className="text-xs text-muted-foreground">读取中…</span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {hasUnassignedPasteShortcut && (
+            <p className="text-xs text-muted-foreground">
+              若快捷键因冲突或更新未自动生效，点「去绑定」即可在浏览器中重新设置。
+            </p>
+          )}
+        </section>
       </div>
     </aside>
   );

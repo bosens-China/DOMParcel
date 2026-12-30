@@ -21,7 +21,7 @@ export function DropdownMenuContent({
         sideOffset={sideOffset}
         arrowPadding={arrowPadding}
         className={cn(
-          'dropdown-panel z-50 min-w-56 origin-(--radix-dropdown-menu-content-transform-origin) rounded-xl border border-zinc-300/90 bg-popover p-1.5 text-popover-foreground shadow-[0_16px_40px_-8px_rgba(15,23,42,0.22),0_4px_14px_-2px_rgba(15,23,42,0.10)] ring-1 ring-black/5 dark:border-zinc-600/80 dark:shadow-[0_20px_48px_-8px_rgba(0,0,0,0.75),0_6px_18px_-2px_rgba(0,0,0,0.45)] dark:ring-white/10',
+          'dropdown-panel z-50 min-w-56 origin-(--radix-dropdown-menu-content-transform-origin) rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_16px_40px_-8px_rgba(15,23,42,0.22),0_4px_14px_-2px_rgba(15,23,42,0.10)] ring-1 ring-black/5 dark:shadow-[0_20px_48px_-8px_rgba(0,0,0,0.75),0_6px_18px_-2px_rgba(0,0,0,0.45)] dark:ring-white/10',
           className,
         )}
         {...props}
@@ -42,7 +42,7 @@ export function DropdownMenuContent({
                 d="M0.5 0.5 L7 6.5 L13.5 0.5"
                 fill="none"
                 strokeWidth="1"
-                className="stroke-zinc-300/90 dark:stroke-zinc-600/80"
+                className="stroke-border"
               />
             </svg>
           </DropdownMenuPrimitive.Arrow>

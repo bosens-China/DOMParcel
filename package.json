@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.17.0",
-  "description": "纯本地 Chrome 网页长图插件：一键生成完整长图、自由裁剪与高清切片，支持复制完整长图、导出高清多页 PDF 与右键或快捷键一键粘贴",
+  "description": "纯本地 Chrome 网页长图扩展：一键生成完整长图、自由裁剪与高清切片，支持复制拼接长图、导出高清多页 PDF 与右键或快捷键一键粘贴",
   "author": "yliu",
   "license": "MIT",
   "homepage": "https://bosens-China.github.io/DOMParcel/",
@@ -51,9 +51,14 @@
     ]
   },
   "dependencies": {
+    "@radix-ui/react-alert-dialog": "^1.2.8",
+    "@radix-ui/react-collapsible": "^1.2.8",
     "@radix-ui/react-dropdown-menu": "^2.2.4",
+    "@radix-ui/react-radio-group": "^1.5.8",
+    "@radix-ui/react-select": "^2.5.3",
     "@radix-ui/react-slot": "^1.5.3",
     "@radix-ui/react-tabs": "^1.2.4",
+    "@radix-ui/react-toggle-group": "^1.2.8",
     "@radix-ui/react-tooltip": "^1.4.4",
     "@zumer/snapdom": "^3.10.0",
     "ahooks": "^3.11.0",

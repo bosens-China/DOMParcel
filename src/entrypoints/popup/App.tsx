@@ -12,7 +12,8 @@ import {
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { ShortcutKeyButton } from '@/components/ui/shortcut-key-button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { openShortcutsSettings, useExtensionShortcuts } from '@/hooks/useExtensionShortcuts';
 import { useTheme } from '@/hooks/useTheme';
@@ -37,7 +38,7 @@ const QUICK_PRESETS: readonly SlicePresetId[] = ['conservative', 'chatgpt', 'ori
 
 export function App() {
   const { resolvedTheme, toggleLightDark } = useTheme();
-  const { capture: captureShortcut } = useExtensionShortcuts();
+  const shortcuts = useExtensionShortcuts();
 
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [recent, setRecent] = useState<CaptureSummary[]>([]);
@@ -63,7 +64,7 @@ export function App() {
         if (!mounted || !res?.ok || !res.progress) return;
         if (res.progress.status === 'capturing' || res.progress.status === 'saving') {
           setCapturing(true);
-          setProgressText(res.progress.message ?? '渲染中...');
+          setProgressText(res.progress.message ?? '生成中…');
         }
       })
       .catch(() => undefined);
@@ -83,7 +84,7 @@ export function App() {
         setListError(null);
       } catch {
         if (mounted) {
-          setListError('读取本地截图记录失败');
+          setListError('读取本地长图记录失败');
         }
       } finally {
         if (mounted) setLoadingList(false);
@@ -112,7 +113,7 @@ export function App() {
             setReloadTick((t) => t + 1);
           } else if (progress.status === 'error') {
             setCapturing(false);
-            setErrorMessage(progress.message ?? '截图失败，请稍后重试。');
+            setErrorMessage(progress.message ?? '生成长图失败，请稍后重试。');
           }
         })
         .catch(() => undefined);
@@ -125,7 +126,7 @@ export function App() {
     try {
       await savePreferences({ defaultPreset: preset });
     } catch {
-      setErrorMessage('保存默认清晰度失败，请稍后重试。');
+      setErrorMessage('保存默认切片清晰度失败，请稍后重试。');
     }
   }
 
@@ -133,7 +134,7 @@ export function App() {
     if (capturing) return;
     setErrorMessage(null);
     setCapturing(true);
-    setProgressText('渲染中...');
+    setProgressText('生成中…');
 
     try {
       const response = (await browser.runtime.sendMessage({
@@ -141,13 +142,13 @@ export function App() {
       })) as RuntimeResponse | undefined;
 
       if (!response?.ok) {
-        setErrorMessage(response?.error ?? '截图失败，请稍后重试。');
+        setErrorMessage(response?.error ?? '生成长图失败，请稍后重试。');
         return;
       }
 
       window.close();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '截图失败，请稍后重试。');
+      setErrorMessage(error instanceof Error ? error.message : '生成长图失败，请稍后重试。');
     } finally {
       setCapturing(false);
       setProgressText('');
@@ -198,9 +199,15 @@ export function App() {
     window.close();
   }
 
+  const isQuickPreset = QUICK_PRESETS.includes(prefs.defaultPreset);
+  const activeCustomSummary =
+    prefs.defaultPreset === 'custom'
+      ? `自定义（${prefs.customMaxEdge} px）`
+      : 'Gemini 大图（3072 px）';
+
   return (
-    <div className="w-[332px] p-3.5 text-sm select-none">
-      <header className="mb-3 flex items-center justify-between gap-2">
+    <div className="w-[332px] bg-background text-sm text-foreground select-none">
+      <header className="flex items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-2.5">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <Scissors className="h-3.5 w-3.5" />
@@ -248,10 +255,10 @@ export function App() {
         </div>
       </header>
 
-      <Card className="mb-3">
-        <CardContent className="p-3">
-          <p className="mb-2.5 text-xs text-muted-foreground">
-            先手动滑完网页加载图片，再一键从 HTML 生成长图。
+      <div className="flex flex-col gap-3.5 p-3.5">
+        <section className="flex flex-col gap-2.5">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            先滑完网页确保图片加载，再一键生成完整长图。
           </p>
 
           <div className="flex items-center gap-2">
@@ -264,7 +271,7 @@ export function App() {
               {capturing ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>渲染中...</span>
+                  <span>生成中…</span>
                 </>
               ) : (
                 <>
@@ -274,79 +281,103 @@ export function App() {
               )}
             </Button>
 
-            <ActionTooltip
-              label={
-                captureShortcut.assigned
-                  ? `快捷键 ${captureShortcut.key}（点击前往修改）`
-                  : '浏览器未自动分配快捷键，点击前往设置'
-              }
-            >
-              <Button
-                variant="outline"
+            {shortcuts.loaded ? (
+              <ShortcutKeyButton
                 size="sm"
+                assigned={shortcuts.capture.assigned}
+                shortcutKey={shortcuts.capture.key ?? undefined}
+                unassignedLabel="去绑定"
+                tooltip={
+                  shortcuts.capture.assigned
+                    ? `快捷键 ${shortcuts.capture.key}（点击前往修改）`
+                    : '浏览器未自动分配快捷键，点击前往绑定'
+                }
                 aria-label={
-                  captureShortcut.assigned
-                    ? `修改生成长图快捷键（当前 ${captureShortcut.key}）`
+                  shortcuts.capture.assigned
+                    ? `修改生成长图快捷键（当前 ${shortcuts.capture.key}）`
                     : '前往浏览器绑定生成长图快捷键'
                 }
                 onClick={() => void handleOpenShortcutsSettings()}
-                className={
-                  captureShortcut.assigned
-                    ? 'shrink-0 px-2 font-mono text-xs'
-                    : 'shrink-0 border-dashed px-2 text-xs text-muted-foreground hover:text-foreground'
-                }
-              >
-                {captureShortcut.assigned ? captureShortcut.key : '设快捷键'}
-              </Button>
-            </ActionTooltip>
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className="h-8 w-16 shrink-0 rounded-lg border border-border/60 bg-muted/40"
+              />
+            )}
           </div>
 
           {capturing && progressText && (
-            <p className="mt-2 truncate text-[11px] text-muted-foreground">{progressText}</p>
+            <p className="truncate text-xs text-muted-foreground">{progressText}</p>
           )}
 
           {errorMessage && (
-            <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{errorMessage}</span>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </section>
 
-      <section className="mb-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-          <Sparkles className="h-3.5 w-3.5 text-primary" />
-          <span>默认 AI 清晰度</span>
-        </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {QUICK_PRESETS.map((presetId) => {
-            const config = SLICE_PRESETS.find((item) => item.id === presetId)!;
-            const active = prefs.defaultPreset === presetId;
-            return (
+        <section className="flex flex-col gap-2 border-t border-border pt-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <span>默认 AI 清晰度</span>
+          </div>
+
+          <ToggleGroup
+            type="single"
+            value={isQuickPreset ? prefs.defaultPreset : ''}
+            onValueChange={(value) => {
+              if (!value) return;
+              void handleSelectPreset(value as SlicePresetId);
+            }}
+            aria-label="默认 AI 清晰度"
+            className="grid w-full grid-cols-3"
+          >
+            {QUICK_PRESETS.map((presetId) => {
+              const config = SLICE_PRESETS.find((item) => item.id === presetId)!;
+              return (
+                <ToggleGroupItem
+                  key={presetId}
+                  value={presetId}
+                  className="w-full px-1.5 tabular-nums"
+                >
+                  {config.shortLabel}
+                </ToggleGroupItem>
+              );
+            })}
+          </ToggleGroup>
+
+          {!isQuickPreset && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
+              <span className="truncate tabular-nums">
+                当前默认：
+                <strong className="font-medium text-foreground">{activeCustomSummary}</strong>
+              </span>
               <Button
-                key={presetId}
-                variant={active ? 'default' : 'outline'}
+                variant="ghost"
                 size="xs"
-                onClick={() => void handleSelectPreset(presetId)}
+                className="h-6 shrink-0 px-1.5 text-xs text-primary hover:text-primary"
+                onClick={() => void handleOpenSettings('general')}
               >
-                {config.shortLabel}
+                去设置
               </Button>
-            );
-          })}
-        </div>
-      </section>
+            </div>
+          )}
+        </section>
 
-      <RecentCapturesSection
-        loading={loadingList}
-        error={listError}
-        items={recent}
-        onRetry={() => {
-          setLoadingList(true);
-          setReloadTick((t) => t + 1);
-        }}
-        onOpenRecent={(captureId) => void handleOpenRecent(captureId)}
-      />
+        <RecentCapturesSection
+          loading={loadingList}
+          error={listError}
+          items={recent}
+          onRetry={() => {
+            setLoadingList(true);
+            setReloadTick((t) => t + 1);
+          }}
+          onOpenRecent={(captureId) => void handleOpenRecent(captureId)}
+        />
+      </div>
     </div>
   );
 }

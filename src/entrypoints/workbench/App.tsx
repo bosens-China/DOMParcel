@@ -5,7 +5,6 @@ import {
   Check,
   Copy,
   ExternalLink,
-  Info,
   LayoutGrid,
   Loader2,
   Moon,
@@ -14,7 +13,6 @@ import {
   Settings,
   Sun,
   X,
-  ZoomIn,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -57,7 +55,6 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
     cropBottom: state.cropBottom,
     resolvedMaxEdge: state.resolvedMaxEdge,
     imageFormat: state.imageFormat,
-    jpegQuality: state.jpegQuality,
     pdfPageWidthPt: state.pdfPageWidthPt,
     pdfMarginPt: state.pdfMarginPt,
     revision: state.revision,
@@ -77,12 +74,14 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
   }
 
   const enabledSliceCount = state.slices.filter((slice) => slice.enabled).length;
-  const isCropped =
-    Math.round(state.cropTop) > 0 || Math.round(state.cropBottom) < data.capture.pixelHeight;
   const isCopyingFullImage = exporter.exportTask === 'copy-full';
   const warnings = data.capture.warnings ?? [];
   const showWarnings = !warningsDismissed && warnings.length > 0;
   const safeOriginalUrl = isSafeHttpUrl(data.capture.url) ? data.capture.url : null;
+  const sliceCountLabel =
+    enabledSliceCount < state.slices.length
+      ? `${enabledSliceCount}/${state.slices.length}`
+      : String(state.slices.length);
 
   return (
     <Tabs
@@ -115,7 +114,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
                 </ActionTooltip>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs tabular-nums text-muted-foreground">
               {data.capture.pixelWidth} × {data.capture.pixelHeight} px ·{' '}
               {formatBytes(data.capture.totalBytes)}
             </p>
@@ -129,30 +128,19 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
           </TabsTrigger>
           <TabsTrigger value="slices">
             <LayoutGrid className="h-3.5 w-3.5" />
-            <span>切片预览 ({enabledSliceCount})</span>
+            <span className="tabular-nums">切片预览（{sliceCountLabel}）</span>
           </TabsTrigger>
         </TabsList>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {activeTab === 'canvas' && (
-            <div className="mr-1 flex h-8 items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5">
-              <ZoomIn className="mx-1 h-3.5 w-3.5 text-muted-foreground" />
-              {(['fit', 50, 75, 100] as const).map((level) => (
-                <Button
-                  key={String(level)}
-                  variant={zoomPercent === level ? 'secondary' : 'ghost'}
-                  size="xs"
-                  onClick={() => setZoomPercent(level)}
-                  className="h-6.5 px-2 text-[11px]"
-                >
-                  {level === 'fit' ? '适应' : `${level}%`}
-                </Button>
-              ))}
-            </div>
-          )}
-
           <ActionTooltip label={resolvedTheme === 'dark' ? '切换浅色模式' : '切换深色模式'}>
-            <Button variant="ghost" size="icon" aria-label="切换主题" onClick={onToggleTheme}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="切换主题"
+              onClick={onToggleTheme}
+            >
               {resolvedTheme === 'dark' ? (
                 <Sun className="h-4 w-4" />
               ) : (
@@ -163,6 +151,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
 
           <ActionTooltip label="偏好设置">
             <Button
+              type="button"
               variant="ghost"
               size="icon"
               aria-label="偏好设置"
@@ -172,28 +161,16 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
             </Button>
           </ActionTooltip>
 
-          <ActionTooltip label="关于 DOMParcel">
+          <ActionTooltip label="复制当前裁剪并保留区块拼接后的长图到剪贴板">
             <Button
-              variant="ghost"
-              size="icon"
-              aria-label="关于 DOMParcel"
-              onClick={() => openSettings('about')}
-            >
-              <Info className="h-4 w-4" />
-            </Button>
-          </ActionTooltip>
-
-          <ActionTooltip
-            label={
-              isCropped
-                ? '复制裁剪后的完整长图到剪贴板（未切分）'
-                : '复制完整长图到剪贴板（未切分）'
-            }
-          >
-            <Button
+              type="button"
               variant="outline"
               size="sm"
-              disabled={exporter.exportTask !== 'idle' || exporter.busySliceIndex !== null}
+              disabled={
+                enabledSliceCount === 0 ||
+                exporter.exportTask !== 'idle' ||
+                exporter.busySliceIndex !== null
+              }
               onClick={() => void exporter.copyFullImage()}
             >
               {isCopyingFullImage ? (
@@ -205,7 +182,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
               )}
               <span>
                 {isCopyingFullImage
-                  ? '复制中...'
+                  ? '复制中…'
                   : exporter.isFullImageCopied
                     ? '已复制'
                     : '复制长图'}
@@ -229,13 +206,14 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
         <div className="flex items-start justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <div className="space-y-0.5">
+            <div className="flex flex-col gap-0.5">
               {warnings.map((text, idx) => (
                 <p key={idx}>{text}</p>
               ))}
             </div>
           </div>
           <Button
+            type="button"
             variant="ghost"
             size="icon-sm"
             aria-label="关闭提示"
@@ -247,8 +225,8 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main className="min-w-0 flex-1 overflow-auto bg-background">
-          <TabsContent value="canvas" className="min-h-full">
+        <main className="min-w-0 flex-1 overflow-hidden bg-canvas-ground">
+          <TabsContent value="canvas" className="h-full">
             <CanvasStage
               capture={data.capture}
               tiles={data.tiles}
@@ -258,15 +236,17 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
               slices={state.slices}
               zoomPercent={zoomPercent}
               activeSliceIndex={state.activeSliceIndex}
+              onZoomChange={setZoomPercent}
               onChangeCrop={state.changeCrop}
               onMoveCut={state.moveCut}
               onInsertCut={state.insertCut}
               onRemoveCut={state.removeCut}
               onSelectSlice={state.setActiveSliceIndex}
+              onToggleSliceEnabled={state.toggleSliceEnabled}
             />
           </TabsContent>
 
-          <TabsContent value="slices" className="min-h-full">
+          <TabsContent value="slices" className="h-full overflow-auto">
             <SlicePreviewGrid
               tiles={data.tiles}
               pixelWidth={data.capture.pixelWidth}
@@ -290,6 +270,7 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
           imageFormat={state.imageFormat}
           pdfPageWidthPt={state.pdfPageWidthPt}
           pdfMarginPt={state.pdfMarginPt}
+          differsFromGlobalDefaults={state.differsFromGlobalDefaults}
           onChangePreset={state.changePreset}
           onChangeCustomMaxEdge={state.changeCustomMaxEdge}
           onResetCuts={state.resetCuts}
@@ -304,6 +285,8 @@ function WorkbenchEditor({ data, resolvedTheme, onToggleTheme }: WorkbenchEditor
           onChangeImageFormat={state.changeImageFormat}
           onChangePdfPageWidth={state.changePdfPageWidth}
           onChangePdfMargin={state.changePdfMargin}
+          onSaveAsGlobalDefaults={() => void state.saveAsGlobalDefaults()}
+          onOpenGlobalSettings={() => openSettings('general')}
         />
       </div>
     </Tabs>
@@ -318,7 +301,7 @@ export function App() {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 text-muted-foreground">
         <Loader2 className="h-7 w-7 animate-spin text-primary" />
-        <p className="text-sm font-medium">正在加载本地长截图...</p>
+        <p className="text-sm font-medium">正在加载本地长图…</p>
       </div>
     );
   }
@@ -329,9 +312,9 @@ export function App() {
         <Card className="max-w-md text-center">
           <CardContent className="p-6">
             <AlertCircle className="mx-auto mb-3 h-8 w-8 text-destructive" />
-            <h1 className="mb-1.5 text-base font-semibold">无法打开截图工作台</h1>
-            <p className="mb-4 text-sm text-muted-foreground">{error ?? '未找到可用截图。'}</p>
-            <Button size="sm" onClick={reload}>
+            <h1 className="mb-1.5 text-base font-semibold">无法打开长图工作台</h1>
+            <p className="mb-4 text-sm text-muted-foreground">{error ?? '未找到可用长图。'}</p>
+            <Button type="button" size="sm" onClick={reload}>
               <RefreshCw className="h-3.5 w-3.5" />
               <span>重新加载</span>
             </Button>

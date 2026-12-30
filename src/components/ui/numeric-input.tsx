@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/cn';
 
 interface NumericInputProps {
   value: number;
@@ -56,7 +57,7 @@ export function NumericInput({
       step={step}
       aria-label={ariaLabel}
       value={displayValue}
-      className={className}
+      className={cn('tabular-nums', className)}
       onFocus={() => {
         setDraft(String(value));
         setEditing(true);

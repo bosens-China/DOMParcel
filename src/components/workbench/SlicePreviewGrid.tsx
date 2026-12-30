@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { Check, Copy, Download, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import { drawPlannedSegmentsToContext, type LoadedCaptureTile } from '@/lib/renderer';
@@ -94,16 +93,16 @@ export function SlicePreviewGrid({
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold">切片预览</span>
-          <Badge variant="outline">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex items-baseline gap-2.5">
+          <h2 className="text-sm font-semibold text-foreground">切片预览</h2>
+          <span className="text-xs tabular-nums text-muted-foreground">
             已启用 {enabledCount} / {slices.length}
-          </Badge>
+          </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          点卡片右上角可复制单张切片；全部切片或高清多页 PDF 可在 AI
-          对话页右键或按快捷键一键粘贴，也可点右上角「导出」
+          点击卡片可复制单张切片；全部切片或高清多页 PDF
+          可通过右键或快捷键粘贴，也可在右上角「导出」。
         </p>
       </div>
 
@@ -115,7 +114,7 @@ export function SlicePreviewGrid({
           const isAiClear = isSliceAiClear(slice, pixelWidth, resolvedMaxEdge);
 
           return (
-            <Card
+            <div
               key={slice.index}
               role="button"
               tabIndex={0}
@@ -128,25 +127,33 @@ export function SlicePreviewGrid({
                 }
               }}
               className={cn(
-                'flex cursor-pointer flex-col overflow-hidden transition-all focus-visible:outline-2 focus-visible:outline-ring',
-                isSelected && 'ring-2 ring-primary',
+                'flex cursor-pointer flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xs transition-[border-color,box-shadow,opacity] focus-visible:outline-2 focus-visible:outline-ring',
+                isSelected && 'border-primary ring-2 ring-primary/40',
                 !slice.enabled && 'opacity-55',
               )}
             >
               <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="text-xs font-semibold">#{slice.index + 1}</span>
-                  <Badge variant={isAiClear ? 'success' : 'warning'}>
-                    {isAiClear ? 'AI 高清' : '高度过长'}
-                  </Badge>
-                  <span className="truncate text-[11px] text-muted-foreground">
+                  <span
+                    className={cn(
+                      'text-xs font-semibold tabular-nums',
+                      !slice.enabled && 'text-muted-foreground line-through',
+                    )}
+                  >
+                    #{slice.index + 1}
+                  </span>
+                  {!isAiClear && <Badge variant="warning">高度过长</Badge>}
+                  <span className="truncate text-xs tabular-nums text-muted-foreground">
                     {slice.outputWidth}×{slice.outputHeight}
                   </span>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
-                  <ActionTooltip label={slice.enabled ? '导出时跳过此切片' : '恢复启用此切片'}>
+                  <ActionTooltip
+                    label={slice.enabled ? '导出与粘贴时跳过此切片' : '恢复启用此切片'}
+                  >
                     <Button
+                      type="button"
                       variant="ghost"
                       size="icon-sm"
                       aria-label={slice.enabled ? '跳过切片' : '启用切片'}
@@ -167,6 +174,7 @@ export function SlicePreviewGrid({
                     label={isCopied ? '已复制（再次点击重新复制）' : '复制 PNG 到剪贴板'}
                   >
                     <Button
+                      type="button"
                       variant={isCopied ? 'success' : 'secondary'}
                       size="icon-sm"
                       disabled={anySliceBusy}
@@ -188,6 +196,7 @@ export function SlicePreviewGrid({
 
                   <ActionTooltip label="下载此切片">
                     <Button
+                      type="button"
                       variant="ghost"
                       size="icon-sm"
                       disabled={anySliceBusy}
@@ -203,8 +212,8 @@ export function SlicePreviewGrid({
                 </div>
               </div>
 
-              <div className="flex flex-1 items-start justify-center bg-muted/40 p-2">
-                <div className="w-full overflow-hidden rounded-md bg-white shadow-2xs ring-1 ring-border">
+              <div className="flex flex-1 items-start justify-center bg-canvas-ground/60 p-2.5">
+                <div className="w-full overflow-hidden rounded-md bg-white shadow-xs">
                   <SliceThumbnail
                     tiles={tiles}
                     pixelWidth={pixelWidth}
@@ -213,7 +222,7 @@ export function SlicePreviewGrid({
                   />
                 </div>
               </div>
-            </Card>
+            </div>
           );
         })}
       </div>

@@ -17,6 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useExtensionShortcuts } from '@/hooks/useExtensionShortcuts';
 import type { ExportTaskKind } from '@/hooks/useWorkbenchExport';
 import { cn } from '@/lib/cn';
 import { getImageFormatMeta } from '@/lib/image-format';
@@ -45,6 +46,7 @@ export function ExportMenu({
   onExportSlicesZip,
   onDownloadFullOriginal,
 }: ExportMenuProps) {
+  const shortcuts = useExtensionShortcuts();
   const [open, setOpen] = useState(false);
   const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
@@ -65,16 +67,18 @@ export function ExportMenu({
     exportTask === 'full-png';
   const isMenuOpen = open && !isAnyTaskBusy;
   const formatLabel = getImageFormatMeta(imageFormat).shortLabel;
+  const pdfPasteShortcut =
+    shortcuts.loaded && shortcuts.pastePdf.assigned ? shortcuts.pastePdf.key : null;
 
   const busyLabel =
     exportTask === 'pdf-multi'
-      ? '生成 PDF...'
+      ? '生成 PDF…'
       : exportTask === 'pdf-single'
-        ? '生成单页...'
+        ? '生成单页 PDF…'
         : exportTask === 'zip'
-          ? '打包 ZIP...'
+          ? '打包 ZIP…'
           : exportTask === 'full-png'
-            ? '合成原图...'
+            ? '合成原图…'
             : '导出';
 
   function clearTimers() {
@@ -141,6 +145,7 @@ export function ExportMenu({
       <DropdownMenu open={isMenuOpen} onOpenChange={handleOpenChange} modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
+            type="button"
             size="sm"
             disabled={isAnyTaskBusy}
             className={cn(
@@ -166,7 +171,7 @@ export function ExportMenu({
 
         <DropdownMenuContent
           align="end"
-          className="w-72"
+          className="w-80"
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         >
@@ -182,13 +187,15 @@ export function ExportMenu({
             <FileDown className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <div className="font-semibold">高清多页 PDF（推荐）</div>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                复用当前 {enabledSliceCount} 个切片，每页 1 张高清图
+              <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                复用当前 {enabledSliceCount} 张切片，每页 1 张高清图
+                {pdfPasteShortcut ? `；支持 ${pdfPasteShortcut} 直接粘贴到网页` : ''}
               </p>
             </div>
           </DropdownMenuItem>
 
           <DropdownMenuItem
+            disabled={enabledSliceCount === 0}
             onSelect={() => {
               setOpen(false);
               onExportSinglePagePdf();
@@ -196,10 +203,8 @@ export function ExportMenu({
           >
             <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <div className="font-semibold">自定义单页长 PDF</div>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                将裁剪后的整张长图无缝排进 1 页
-              </p>
+              <div className="font-semibold">单页长图 PDF</div>
+              <p className="mt-0.5 text-xs text-muted-foreground">将拼接后的长图排为 1 页</p>
             </div>
           </DropdownMenuItem>
 
@@ -216,7 +221,7 @@ export function ExportMenu({
             <Archive className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <div className="min-w-0 flex-1">
               <div className="font-semibold">全部切片打包（ZIP）</div>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
+              <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                 {enabledSliceCount} 张 {formatLabel} 打包为 1 个压缩包
               </p>
             </div>
@@ -230,8 +235,10 @@ export function ExportMenu({
           >
             <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <div className="font-semibold">完整原长图（PNG）</div>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">按原始像素尺寸导出整页长图</p>
+              <div className="font-semibold">完整原图（PNG）</div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                按原始像素尺寸导出未裁剪的完整长图
+              </p>
             </div>
           </DropdownMenuItem>
         </DropdownMenuContent>
