@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { formatShortcut } from '@/lib/platform';
 import type { RuntimeResponse } from '@/lib/types';
 
 export type CommandShortcutState =
@@ -17,6 +16,8 @@ export type CommandShortcutState =
     };
 
 export interface ExtensionShortcuts {
+  /** 是否已完成首次浏览器快捷键读取 */
+  loaded: boolean;
   capture: CommandShortcutState;
   pasteSlices: CommandShortcutState;
   pastePdf: CommandShortcutState;
@@ -24,11 +25,12 @@ export interface ExtensionShortcuts {
 
 export const CHROME_SHORTCUTS_URL = 'chrome://extensions/shortcuts';
 
-function defaultExtensionShortcuts(): ExtensionShortcuts {
+function initialExtensionShortcuts(loaded: boolean): ExtensionShortcuts {
   return {
-    capture: { key: formatShortcut('S', { alt: true, shift: true }), assigned: true },
-    pasteSlices: { key: formatShortcut('V', { alt: true, shift: true }), assigned: true },
-    pastePdf: { key: formatShortcut('P', { alt: true, shift: true }), assigned: true },
+    loaded,
+    capture: { key: null, assigned: false },
+    pasteSlices: { key: null, assigned: false },
+    pastePdf: { key: null, assigned: false },
   };
 }
 
@@ -70,7 +72,9 @@ export async function openShortcutsSettings(): Promise<
 }
 
 export function useExtensionShortcuts(): ExtensionShortcuts {
-  const [shortcuts, setShortcuts] = useState<ExtensionShortcuts>(defaultExtensionShortcuts);
+  const [shortcuts, setShortcuts] = useState<ExtensionShortcuts>(() =>
+    initialExtensionShortcuts(!browser.commands?.getAll),
+  );
 
   useEffect(() => {
     if (!browser.commands?.getAll) return;
@@ -90,16 +94,20 @@ export function useExtensionShortcuts(): ExtensionShortcuts {
             );
             const pastePdf = resolveCommandShortcut(commands, 'paste-latest-pdf', prev.pastePdf);
             if (
+              prev.loaded &&
               isSameShortcutState(prev.capture, capture) &&
               isSameShortcutState(prev.pasteSlices, pasteSlices) &&
               isSameShortcutState(prev.pastePdf, pastePdf)
             ) {
               return prev;
             }
-            return { capture, pasteSlices, pastePdf };
+            return { loaded: true, capture, pasteSlices, pastePdf };
           });
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!active) return;
+          setShortcuts((prev) => (prev.loaded ? prev : { ...prev, loaded: true }));
+        });
     };
 
     const handleVisibilityChange = () => {

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
-import { renderFullPng } from '@/lib/full-png-export';
-import { getImageFormatMeta } from '@/lib/image-format';
+import { normalizeRanges, renderFullPng } from '@/lib/full-png-export';
+import { getImageFormatMeta, LOSSY_IMAGE_QUALITY } from '@/lib/image-format';
 import { buildMultiPagePdf, buildSinglePagePdf, type PdfImageInput } from '@/lib/pdf-export';
 import { formatBytes, formatShortcut, sanitizeFilename } from '@/lib/platform';
 import {
   copyPngToClipboard,
   downloadBlob,
   MAX_CANVAS_DIMENSION,
+  renderRanges,
   renderRegion,
   renderRegionsParallel,
 } from '@/lib/renderer';
@@ -26,7 +27,6 @@ interface UseWorkbenchExportParams {
   cropBottom: number;
   resolvedMaxEdge: number | null;
   imageFormat: ImageExportFormat;
-  jpegQuality: number;
   pdfPageWidthPt: number;
   pdfMarginPt: number;
   revision: number;
@@ -41,7 +41,6 @@ export function useWorkbenchExport({
   cropBottom,
   resolvedMaxEdge,
   imageFormat,
-  jpegQuality,
   pdfPageWidthPt,
   pdfMarginPt,
   revision,
@@ -55,10 +54,18 @@ export function useWorkbenchExport({
   const [fullCopiedKey, setFullCopiedKey] = useState<string | null>(null);
   const fullCopiedTimerRef = useRef<number | null>(null);
 
+  const { pixelWidth, pixelHeight } = data.capture;
+
   const copiedIndexes: ReadonlySet<number> =
     copiedRecord.revision === revision ? copiedRecord.indexes : EMPTY_SET;
-  const currentCropKey = `${revision}:${Math.round(cropTop)}:${Math.round(cropBottom)}`;
-  const isFullImageCopied = fullCopiedKey === currentCropKey;
+  const enabledSlices = slices.filter((slice) => slice.enabled);
+  const enabledRanges = normalizeRanges(
+    enabledSlices.map((slice) => ({ yStart: slice.yStart, yEnd: slice.yEnd })),
+    pixelHeight,
+  );
+  const rangesKey = enabledRanges.map((range) => `${range.yStart}-${range.yEnd}`).join(',');
+  const currentFullCopyKey = `${data.capture.id}:${rangesKey}`;
+  const isFullImageCopied = rangesKey.length > 0 && fullCopiedKey === currentFullCopyKey;
 
   useEffect(
     () => () => {
@@ -70,12 +77,10 @@ export function useWorkbenchExport({
     [],
   );
 
-  const { pixelWidth, pixelHeight } = data.capture;
-
   async function copySlice(slice: SliceSegment) {
     if (busySliceIndex !== null || exportTask === 'copy-full') return;
     setBusySliceIndex(slice.index);
-    const toastId = toast.loading(`正在准备切片 #${slice.index + 1}...`);
+    const toastId = toast.loading(`正在准备切片 #${slice.index + 1}…`);
     try {
       const rendered = await renderRegion(
         data.tiles,
@@ -106,7 +111,7 @@ export function useWorkbenchExport({
   async function downloadSlice(slice: SliceSegment) {
     if (busySliceIndex !== null) return;
     setBusySliceIndex(slice.index);
-    const toastId = toast.loading(`正在导出切片 #${slice.index + 1}...`);
+    const toastId = toast.loading(`正在导出切片 #${slice.index + 1}…`);
     try {
       const rendered = await renderRegion(
         data.tiles,
@@ -116,7 +121,7 @@ export function useWorkbenchExport({
         slice.yEnd,
         resolvedMaxEdge,
         imageFormat,
-        jpegQuality,
+        LOSSY_IMAGE_QUALITY,
       );
       const base = sanitizeFilename(data.capture.title);
       const suffix = slices.length > 1 ? `-${String(slice.index + 1).padStart(2, '0')}` : '';
@@ -134,14 +139,13 @@ export function useWorkbenchExport({
 
   async function exportSlicesZip() {
     if (exportTask !== 'idle') return;
-    const enabled = slices.filter((slice) => slice.enabled);
-    if (enabled.length === 0) {
+    if (enabledSlices.length === 0) {
       toast.error('请至少启用一张切片后再打包导出。');
       return;
     }
 
     setExportTask('zip');
-    const toastId = toast.loading(`正在并行编码并将 ${enabled.length} 张切片打包为 ZIP...`);
+    const toastId = toast.loading(`正在生成并将 ${enabledSlices.length} 张切片打包为 ZIP…`);
     try {
       const base = sanitizeFilename(data.capture.title);
       const ext = getImageFormatMeta(imageFormat).extension;
@@ -150,12 +154,12 @@ export function useWorkbenchExport({
         data.tiles,
         pixelWidth,
         pixelHeight,
-        enabled.map((slice) => ({
+        enabledSlices.map((slice) => ({
           yStart: slice.yStart,
           yEnd: slice.yEnd,
           maxEdge: resolvedMaxEdge,
           format: imageFormat,
-          jpegQuality,
+          jpegQuality: LOSSY_IMAGE_QUALITY,
         })),
       );
 
@@ -167,9 +171,10 @@ export function useWorkbenchExport({
       const zipBytes = buildSlicesZip(entries);
       const zipBlob = new Blob([zipBytes], { type: 'application/zip' });
       downloadBlob(zipBlob, `${base}-slices.zip`);
-      toast.success(`已导出 ZIP 压缩包（${enabled.length} 张图 · ${formatBytes(zipBlob.size)}）`, {
-        id: toastId,
-      });
+      toast.success(
+        `已导出 ZIP 压缩包（${enabledSlices.length} 张图 · ${formatBytes(zipBlob.size)}）`,
+        { id: toastId },
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '打包 ZIP 失败。', { id: toastId });
     } finally {
@@ -179,14 +184,13 @@ export function useWorkbenchExport({
 
   async function exportMultiPagePdf() {
     if (exportTask !== 'idle') return;
-    const enabled = slices.filter((slice) => slice.enabled);
-    if (enabled.length === 0) {
+    if (enabledSlices.length === 0) {
       toast.error('请至少启用一张切片后再导出 PDF。');
       return;
     }
 
     setExportTask('pdf-multi');
-    const toastId = toast.loading(`正在并行渲染并生成 ${enabled.length} 页高清 PDF...`);
+    const toastId = toast.loading(`正在生成 ${enabledSlices.length} 页高清 PDF…`);
     try {
       const base = sanitizeFilename(data.capture.title);
 
@@ -194,12 +198,12 @@ export function useWorkbenchExport({
         data.tiles,
         pixelWidth,
         pixelHeight,
-        enabled.map((slice) => ({
+        enabledSlices.map((slice) => ({
           yStart: slice.yStart,
           yEnd: slice.yEnd,
           maxEdge: resolvedMaxEdge,
           format: 'jpeg',
-          jpegQuality,
+          jpegQuality: LOSSY_IMAGE_QUALITY,
         })),
       );
 
@@ -229,19 +233,23 @@ export function useWorkbenchExport({
 
   async function exportSinglePagePdf() {
     if (exportTask !== 'idle') return;
+    if (enabledSlices.length === 0 || enabledRanges.length === 0) {
+      toast.error('请至少启用一张切片后再导出单页 PDF。');
+      return;
+    }
+
     setExportTask('pdf-single');
-    const toastId = toast.loading('正在生成自定义单页长 PDF...');
+    const toastId = toast.loading('正在生成单页长图 PDF…');
     try {
       const base = sanitizeFilename(data.capture.title);
-      const rendered = await renderRegion(
+      const rendered = await renderRanges(
         data.tiles,
         pixelWidth,
         pixelHeight,
-        cropTop,
-        cropBottom,
+        enabledRanges,
         null,
         'jpeg',
-        jpegQuality,
+        LOSSY_IMAGE_QUALITY,
       );
       const pdfBytes = await buildSinglePagePdf(
         {
@@ -259,9 +267,9 @@ export function useWorkbenchExport({
       const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
       downloadBlob(pdfBlob, `${base}-single-page.pdf`);
       const extraHint = rendered.clampedByCanvasLimit
-        ? `（原图超出 ${MAX_CANVAS_DIMENSION}px 画布上限，已自动等比微缩）`
+        ? `（原图超出 ${MAX_CANVAS_DIMENSION} px 画布上限，已自动等比微缩）`
         : '';
-      toast.success(`已导出自定义单页 PDF（1 页 · ${formatBytes(pdfBlob.size)}）${extraHint}`, {
+      toast.success(`已导出单页长图 PDF（1 页 · ${formatBytes(pdfBlob.size)}）${extraHint}`, {
         id: toastId,
       });
     } catch (err) {
@@ -277,21 +285,29 @@ export function useWorkbenchExport({
       toast.error('当前浏览器环境不支持图片剪贴板写入。');
       return;
     }
+    if (enabledSlices.length === 0 || enabledRanges.length === 0) {
+      toast.error('请至少启用一张切片后再复制长图。');
+      return;
+    }
 
-    const safeStart = Math.max(0, Math.min(pixelHeight - 1, Math.round(cropTop)));
-    const safeEnd = Math.max(safeStart + 1, Math.min(pixelHeight, Math.round(cropBottom)));
-    const copiedHeight = safeEnd - safeStart;
-    const isCropped = safeStart > 0 || safeEnd < pixelHeight;
-    const copyKey = `${revision}:${safeStart}:${safeEnd}`;
+    const rangesSnapshot = enabledRanges;
+    const copyKey = currentFullCopyKey;
+    const copiedHeight = rangesSnapshot.reduce(
+      (sum, range) => sum + (range.yEnd - range.yStart),
+      0,
+    );
+    const hasSkippedSlices = enabledSlices.length < slices.length;
+    const isCropped = Math.round(cropTop) > 0 || Math.round(cropBottom) < pixelHeight;
+    const isEdited = isCropped || hasSkippedSlices;
 
     setExportTask('copy-full');
-    const toastId = toast.loading('正在准备完整长图...');
+    const toastId = toast.loading(isEdited ? '正在准备拼接后的长图…' : '正在准备完整长图…');
     let renderError: unknown = null;
     try {
       // 在用户点击手势内同步触发剪贴板写入，并将 PNG 编码 Promise 交由 ClipboardItem 解析，
       // 避免超长图流式编码耗时导致浏览器用户激活态过期。
       let renderedBlob: Blob | null = null;
-      const blobPromise = renderFullPng(data.tiles, { yStart: safeStart, yEnd: safeEnd }).then(
+      const blobPromise = renderFullPng(data.tiles, { ranges: rangesSnapshot }).then(
         (blob) => {
           renderedBlob = blob;
           return blob;
@@ -315,7 +331,7 @@ export function useWorkbenchExport({
       }, FULL_COPY_FEEDBACK_MS);
 
       toast.success(
-        `${isCropped ? '裁剪后的完整长图' : '完整长图'}已复制（${pixelWidth}×${copiedHeight} · ${formatBytes(blob.size)}），按 ${formatShortcut('V')} 即可粘贴`,
+        `${isEdited ? '拼接后的长图' : '完整长图'}已复制（${pixelWidth}×${copiedHeight} · ${formatBytes(blob.size)}），按 ${formatShortcut('V')} 即可粘贴`,
         { id: toastId },
       );
     } catch (err) {
@@ -325,7 +341,7 @@ export function useWorkbenchExport({
           ? '复制到剪贴板被拦截，请保持当前标签页处于前台后重试。'
           : cause instanceof Error
             ? cause.message
-            : '复制完整长图失败。';
+            : '复制长图失败。';
       toast.error(message, { id: toastId });
     } finally {
       setExportTask('idle');
@@ -335,16 +351,16 @@ export function useWorkbenchExport({
   async function downloadFullOriginal() {
     if (exportTask !== 'idle') return;
     setExportTask('full-png');
-    const toastId = toast.loading('正在合成完整原长图 PNG...');
+    const toastId = toast.loading('正在生成完整原图 PNG…');
     try {
       const base = sanitizeFilename(data.capture.title);
       const blob = await renderFullPng(data.tiles);
       downloadBlob(blob, `${base}-full.png`);
-      toast.success(`已下载完整原长图（${formatBytes(blob.size)}）`, {
+      toast.success(`已下载完整原图（${formatBytes(blob.size)}）`, {
         id: toastId,
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '合成完整原长图失败。', { id: toastId });
+      toast.error(err instanceof Error ? err.message : '生成完整原图失败。', { id: toastId });
     } finally {
       setExportTask('idle');
     }

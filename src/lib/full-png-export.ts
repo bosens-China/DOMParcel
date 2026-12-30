@@ -1,4 +1,5 @@
 import type { LoadedCaptureTile } from './renderer';
+import { normalizeVerticalRanges, type VerticalRange } from './tile-layout';
 
 const PNG_SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const ROWS_PER_BATCH = 64;
@@ -26,16 +27,45 @@ function pngChunk(type: 'IHDR' | 'IDAT' | 'IEND', data: Uint8Array = new Uint8Ar
   return chunk;
 }
 
-export interface FullPngCropRange {
-  yStart: number;
-  yEnd: number;
+export type FullPngCropRange = VerticalRange;
+
+export interface FullPngRenderOptions {
+  ranges?: readonly FullPngCropRange[];
+}
+
+export function normalizeRanges(
+  ranges: readonly FullPngCropRange[],
+  totalHeight: number,
+): FullPngCropRange[] {
+  return normalizeVerticalRanges(ranges, totalHeight);
+}
+
+function resolveRenderRanges(
+  options: FullPngCropRange | FullPngRenderOptions | undefined,
+  totalHeight: number,
+): FullPngCropRange[] {
+  if (!options) {
+    return [{ yStart: 0, yEnd: totalHeight }];
+  }
+
+  if ('yStart' in options && 'yEnd' in options) {
+    const rawStart = Number.isFinite(options.yStart) ? Math.round(options.yStart) : 0;
+    const rawEnd = Number.isFinite(options.yEnd) ? Math.round(options.yEnd) : totalHeight;
+    const yStart = Math.max(0, Math.min(totalHeight - 1, rawStart));
+    const yEnd = Math.max(yStart + 1, Math.min(totalHeight, rawEnd));
+    return [{ yStart, yEnd }];
+  }
+
+  if (!options.ranges) {
+    return [{ yStart: 0, yEnd: totalHeight }];
+  }
+  return normalizeRanges(options.ranges, totalHeight);
 }
 
 function* readScanlines(
   tiles: readonly LoadedCaptureTile[],
   width: number,
-  yStart: number,
-  yEnd: number,
+  ranges: readonly FullPngCropRange[],
 ) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -46,27 +76,29 @@ function* readScanlines(
     if (!ctx) throw new Error('无法创建长图导出画布。');
 
     const rowBytes = width * 4;
-    let tileTop = 0;
-    for (const tile of tiles) {
-      const tileBottom = tileTop + tile.height;
-      const srcStart = Math.max(0, yStart - tileTop);
-      const srcEnd = Math.min(tile.height, yEnd - tileTop);
-      tileTop = tileBottom;
-      if (srcEnd <= srcStart) continue;
+    for (const range of ranges) {
+      let tileTop = 0;
+      for (const tile of tiles) {
+        const tileBottom = tileTop + tile.height;
+        const srcStart = Math.max(0, range.yStart - tileTop);
+        const srcEnd = Math.min(tile.height, range.yEnd - tileTop);
+        tileTop = tileBottom;
+        if (srcEnd <= srcStart) continue;
 
-      for (let top = srcStart; top < srcEnd; top += ROWS_PER_BATCH) {
-        const rows = Math.min(ROWS_PER_BATCH, srcEnd - top);
-        ctx.clearRect(0, 0, width, rows);
-        ctx.drawImage(tile.image, 0, top, tile.width, rows, 0, 0, width, rows);
-        const pixels = ctx.getImageData(0, 0, width, rows).data;
-        const scanlines = new Uint8Array(rows * (rowBytes + 1));
+        for (let top = srcStart; top < srcEnd; top += ROWS_PER_BATCH) {
+          const rows = Math.min(ROWS_PER_BATCH, srcEnd - top);
+          ctx.clearRect(0, 0, width, rows);
+          ctx.drawImage(tile.image, 0, top, tile.width, rows, 0, 0, width, rows);
+          const pixels = ctx.getImageData(0, 0, width, rows).data;
+          const scanlines = new Uint8Array(rows * (rowBytes + 1));
 
-        for (let row = 0; row < rows; row += 1) {
-          // 每行以 PNG 滤波类型 0 开头，随后是未滤波的 RGBA 像素。
-          const start = row * rowBytes;
-          scanlines.set(pixels.subarray(start, start + rowBytes), row * (rowBytes + 1) + 1);
+          for (let row = 0; row < rows; row += 1) {
+            // 每行以 PNG 滤波类型 0 开头，随后是未滤波的 RGBA 像素。
+            const start = row * rowBytes;
+            scanlines.set(pixels.subarray(start, start + rowBytes), row * (rowBytes + 1) + 1);
+          }
+          yield scanlines;
         }
-        yield scanlines;
       }
     }
   } finally {
@@ -77,7 +109,7 @@ function* readScanlines(
 
 export async function renderFullPng(
   tiles: readonly LoadedCaptureTile[],
-  crop?: FullPngCropRange,
+  options?: FullPngCropRange | FullPngRenderOptions,
 ): Promise<Blob> {
   const first = tiles[0];
   if (!first) throw new Error('没有可导出的长图。');
@@ -86,15 +118,15 @@ export async function renderFullPng(
   const totalHeight = tiles.reduce((sum, tile) => sum + tile.height, 0);
   if (width <= 0 || totalHeight <= 0) throw new Error('没有可导出的长图。');
 
-  const rawStart = crop && Number.isFinite(crop.yStart) ? Math.round(crop.yStart) : 0;
-  const rawEnd = crop && Number.isFinite(crop.yEnd) ? Math.round(crop.yEnd) : totalHeight;
-  const yStart = Math.max(0, Math.min(totalHeight - 1, rawStart));
-  const yEnd = Math.max(yStart + 1, Math.min(totalHeight, rawEnd));
-  const isFullRange = yStart === 0 && yEnd === totalHeight;
+  const merged = resolveRenderRanges(options, totalHeight);
+  if (merged.length === 0) throw new Error('没有可导出的长图区域。');
+
+  const isFullRange =
+    merged.length === 1 && merged[0]!.yStart === 0 && merged[0]!.yEnd === totalHeight;
 
   if (isFullRange && tiles.length === 1 && first.blob.type === 'image/png') return first.blob;
 
-  const height = yEnd - yStart;
+  const height = merged.reduce((sum, range) => sum + (range.yEnd - range.yStart), 0);
   const header = new Uint8Array(13);
   const dimensions = new DataView(header.buffer);
   dimensions.setUint32(0, width);
@@ -102,7 +134,7 @@ export async function renderFullPng(
   header[8] = 8; // 位深
   header[9] = 6; // RGBA
 
-  const scanlines = readScanlines(tiles, width, yStart, yEnd);
+  const scanlines = readScanlines(tiles, width, merged);
   const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
     pull(controller) {
       const next = scanlines.next();

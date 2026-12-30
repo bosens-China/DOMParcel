@@ -50,7 +50,7 @@ export function installExtensionFetchProxy(): () => void {
       })) as ProxyFetchResponse | undefined;
 
       if (!response?.ok) {
-        throw new Error(response?.error ?? '代理资源拉取失败');
+        throw new Error(response?.error ?? '跨域资源加载失败');
       }
 
       return {

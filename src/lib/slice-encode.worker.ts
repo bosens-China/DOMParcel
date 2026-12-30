@@ -47,7 +47,7 @@ workerScope.onmessage = (event: MessageEvent<WorkerEncodeRequest>) => {
       canvas = new OffscreenCanvas(outputWidth, outputHeight);
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        throw new Error('无法在工作线程创建图像画布上下文。');
+        throw new Error('无法创建绘图画布，请重试。');
       }
 
       ctx.imageSmoothingEnabled = true;
@@ -95,7 +95,7 @@ workerScope.onmessage = (event: MessageEvent<WorkerEncodeRequest>) => {
       workerScope.postMessage({
         taskId,
         ok: false,
-        error: error instanceof Error ? error.message : '切片并行编码失败，请稍后重试。',
+        error: error instanceof Error ? error.message : '切片生成失败，请稍后重试。',
       });
     } finally {
       for (const part of parts) {

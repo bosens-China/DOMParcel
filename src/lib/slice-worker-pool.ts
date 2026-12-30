@@ -129,7 +129,7 @@ function createWorkerSlot(): PooledWorkerSlot | null {
           height: msg.height,
         });
       } else {
-        current.reject(new Error(msg.error || '工作线程切片编码失败。'));
+        current.reject(new Error(msg.error || '切片生成失败，请重试。'));
       }
 
       dispatchNext();
@@ -152,11 +152,11 @@ function createWorkerSlot(): PooledWorkerSlot | null {
     };
 
     worker.onerror = (event) => {
-      handleWorkerCrash(event.message || '切片工作线程运行异常。');
+      handleWorkerCrash(event.message || '切片处理异常，请重试。');
     };
 
     worker.onmessageerror = () => {
-      handleWorkerCrash('切片工作线程消息反序列化失败。');
+      handleWorkerCrash('切片处理异常，请重试。');
     };
 
     pool.push(slot);
@@ -219,7 +219,7 @@ function dispatchNext(): void {
         if (slot.activeTask?.taskId !== taskId) return;
         slot.activeTask = null;
         slot.busy = false;
-        job.reject(error instanceof Error ? error : new Error('准备切片位图失败。'));
+        job.reject(error instanceof Error ? error : new Error('切片处理异常，请重试。'));
         dispatchNext();
         scheduleIdleShutdownIfInactive();
       } finally {

@@ -7,6 +7,7 @@ import {
   insertCutPoint,
   isSliceAiClear,
   moveCutPoint,
+  remapDisabledIndexes,
   resolveMaxEdge,
 } from './slicing';
 
@@ -73,5 +74,82 @@ describe('slicing', () => {
   it('flags heavily downscaled merged slices as not AI-clear', () => {
     expect(isSliceAiClear({ outputWidth: 1200, outputHeight: 1500 }, 1200, 1568)).toBe(true);
     expect(isSliceAiClear({ outputWidth: 226, outputHeight: 1568 }, 1440, 1568)).toBe(false);
+  });
+
+  it('preserves disabled slice states across insertCut, removeCut, and crop edits', () => {
+    // 初始 3 段：[0..1000](启用), [1000..2000](禁用), [2000..3000](启用)
+    const initialDisabled = new Set([1]);
+
+    // 在启用段 [0..1000] 内切一刀 -> 禁用段右移到索引 2
+    const afterInsertEnabled = remapDisabledIndexes(
+      0,
+      3000,
+      [1000, 2000],
+      initialDisabled,
+      0,
+      3000,
+      [500, 1000, 2000],
+    );
+    expect([...afterInsertEnabled]).toEqual([2]);
+
+    // 在禁用段 [1000..2000] 内切一刀 -> 拆分后的两段均保持禁用
+    const afterInsertDisabled = remapDisabledIndexes(
+      0,
+      3000,
+      [1000, 2000],
+      initialDisabled,
+      0,
+      3000,
+      [1000, 1500, 2000],
+    );
+    expect([...afterInsertDisabled]).toEqual([1, 2]);
+
+    // 删除两段都禁用之间的切割线 -> 合并段保持禁用
+    const afterMergeBothDisabled = remapDisabledIndexes(
+      0,
+      3000,
+      [1000, 1500, 2000],
+      new Set([1, 2]),
+      0,
+      3000,
+      [1000, 2000],
+    );
+    expect([...afterMergeBothDisabled]).toEqual([1]);
+
+    // 合并一大块禁用 [1000..2200] 与一小块启用 [2200..2600] -> 禁用占比 > 50% 保持禁用
+    const afterMergeMajorityDisabled = remapDisabledIndexes(
+      0,
+      2600,
+      [1000, 2200],
+      new Set([1]),
+      0,
+      2600,
+      [1000],
+    );
+    expect([...afterMergeMajorityDisabled]).toEqual([1]);
+
+    // 合并等高启用与禁用 -> 不超过 50%，默认恢复启用避免误隐内容
+    const afterMergeTie = remapDisabledIndexes(
+      0,
+      3000,
+      [1000, 2000],
+      initialDisabled,
+      0,
+      3000,
+      [2000],
+    );
+    expect([...afterMergeTie]).toEqual([]);
+
+    // 顶部裁剪越过 1000（切线 1000 被裁剪丢弃），原禁用段 [1000..2000] 剩余 [1200..2000] 映射到新索引 0
+    const afterCropTop = remapDisabledIndexes(
+      0,
+      3000,
+      [1000, 2000],
+      initialDisabled,
+      1200,
+      3000,
+      [2000],
+    );
+    expect([...afterCropTop]).toEqual([0]);
   });
 });

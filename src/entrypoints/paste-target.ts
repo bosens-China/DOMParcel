@@ -180,7 +180,7 @@ export default defineUnlistedScript(() => {
 
       if (msg.kind === 'file-start') {
         if (typeof msg.name !== 'string' || typeof msg.mimeType !== 'string') {
-          failStream('粘贴文件元数据无效。');
+          failStream('粘贴的文件信息无效。');
           return;
         }
         current = { name: msg.name, mimeType: msg.mimeType, chunks: [] };
@@ -190,13 +190,13 @@ export default defineUnlistedScript(() => {
 
       if (msg.kind === 'file-chunk') {
         if (!current || typeof msg.base64 !== 'string') {
-          failStream('粘贴文件数据包无效。');
+          failStream('粘贴文件传输异常，请重试。');
           return;
         }
         try {
           current.chunks.push(base64ToBytes(msg.base64));
         } catch {
-          failStream('粘贴文件数据包解码失败。');
+          failStream('粘贴文件传输异常，请重试。');
         }
         return;
       }

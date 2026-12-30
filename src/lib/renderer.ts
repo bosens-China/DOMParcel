@@ -1,10 +1,16 @@
-import { getImageFormatMeta } from './image-format';
+import { getImageFormatMeta, LOSSY_IMAGE_QUALITY } from './image-format';
 import type { WorkerSlicePart } from './slice-encode.worker';
 import { encodeSliceWithWorkerPool, isSliceWorkerSupported } from './slice-worker-pool';
-import { MAX_CANVAS_DIMENSION, planTileSliceDraws, type TileSliceRenderPlan } from './tile-layout';
+import {
+  MAX_CANVAS_DIMENSION,
+  planTileMultiRangeDraws,
+  planTileSliceDraws,
+  type TileSliceRenderPlan,
+  type VerticalRange,
+} from './tile-layout';
 import type { CaptureTile, ImageExportFormat } from './types';
 
-export { MAX_CANVAS_DIMENSION };
+export { LOSSY_IMAGE_QUALITY, MAX_CANVAS_DIMENSION };
 
 export interface LoadedCaptureTile {
   index: number;
@@ -138,7 +144,7 @@ async function renderPlanOnMainThread(
   try {
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('浏览器无法创建图像画布上下文。');
+      throw new Error('无法创建绘图画布，请重试。');
     }
 
     drawPlannedSegmentsToContext(ctx, tiles, plan, format === 'jpeg');
@@ -206,24 +212,18 @@ async function prepareWorkerParts(
   }
 }
 
-export async function renderRegion(
+async function renderPlannedTileSlice(
   tiles: readonly LoadedCaptureTile[],
-  totalWidth: number,
-  totalHeight: number,
-  yStart: number,
-  yEnd: number,
-  maxEdge: number | null,
+  plan: TileSliceRenderPlan,
   format: ImageExportFormat,
-  jpegQuality = 0.92,
+  quality: number,
 ): Promise<RenderedImage> {
-  const plan = planTileSliceDraws(tiles, totalWidth, totalHeight, yStart, yEnd, maxEdge);
-
   if (isSliceWorkerSupported()) {
     try {
       const encoded = await encodeSliceWithWorkerPool(
         () => prepareWorkerParts(tiles, plan),
         format,
-        jpegQuality,
+        quality,
       );
       const bytes = new Uint8Array(encoded.buffer);
       const blob = new Blob([bytes], { type: encoded.mimeType });
@@ -242,7 +242,34 @@ export async function renderRegion(
     }
   }
 
-  return renderPlanOnMainThread(tiles, plan, format, jpegQuality);
+  return renderPlanOnMainThread(tiles, plan, format, quality);
+}
+
+export async function renderRegion(
+  tiles: readonly LoadedCaptureTile[],
+  totalWidth: number,
+  totalHeight: number,
+  yStart: number,
+  yEnd: number,
+  maxEdge: number | null,
+  format: ImageExportFormat,
+  jpegQuality = LOSSY_IMAGE_QUALITY,
+): Promise<RenderedImage> {
+  const plan = planTileSliceDraws(tiles, totalWidth, totalHeight, yStart, yEnd, maxEdge);
+  return renderPlannedTileSlice(tiles, plan, format, jpegQuality);
+}
+
+export async function renderRanges(
+  tiles: readonly LoadedCaptureTile[],
+  totalWidth: number,
+  totalHeight: number,
+  ranges: readonly VerticalRange[],
+  maxEdge: number | null,
+  format: ImageExportFormat,
+  quality = LOSSY_IMAGE_QUALITY,
+): Promise<RenderedImage> {
+  const plan = planTileMultiRangeDraws(tiles, totalWidth, totalHeight, ranges, maxEdge);
+  return renderPlannedTileSlice(tiles, plan, format, quality);
 }
 
 /**
@@ -264,7 +291,7 @@ export function renderRegionsParallel(
         req.yEnd,
         req.maxEdge,
         req.format,
-        req.jpegQuality ?? 0.92,
+        req.jpegQuality ?? LOSSY_IMAGE_QUALITY,
       ),
     ),
   );

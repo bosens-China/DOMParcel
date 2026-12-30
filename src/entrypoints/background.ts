@@ -69,12 +69,12 @@ function formatCaptureError(error: unknown): string {
   if (/receiving end does not exist|could not establish connection/i.test(raw)) {
     return '页面尚未就绪或已刷新，请稍后重试。';
   }
-  return raw || '生成长截图失败，请重试。';
+  return raw || '生成长图失败，请重试。';
 }
 
 async function handleProxyFetch(url: string): Promise<ProxyFetchResponse> {
   if (!isSafeHttpUrl(url)) {
-    return { ok: false, error: '仅允许代理 HTTP/HTTPS 资源' };
+    return { ok: false, error: '仅支持加载 HTTP/HTTPS 资源' };
   }
 
   try {
@@ -145,7 +145,7 @@ async function runCaptureForActiveTab(explicitTab?: {
   url?: string;
 }): Promise<string> {
   if (isCapturing) {
-    throw new Error('正在生成长截图，请稍候片刻...');
+    throw new Error('正在生成长图，请稍候片刻…');
   }
 
   const activeTab =
@@ -160,7 +160,7 @@ async function runCaptureForActiveTab(explicitTab?: {
 
   isCapturing = true;
   activeCaptureTabId = activeTab.id;
-  activeProgress = { status: 'capturing', message: '正在准备 HTML 渲染引擎...' };
+  activeProgress = { status: 'capturing', message: '正在准备生成长图…' };
 
   try {
     await browser.scripting.executeScript({
@@ -173,10 +173,10 @@ async function runCaptureForActiveTab(explicitTab?: {
     })) as { ok: true; captureId: string } | { ok: false; error: string } | undefined;
 
     if (!result?.ok) {
-      throw new Error(result?.error ?? '基于 HTML 渲染长截图失败，请刷新页面后重试。');
+      throw new Error(result?.error ?? '生成长图失败，请刷新页面后重试。');
     }
 
-    activeProgress = { status: 'done', message: '长截图已生成' };
+    activeProgress = { status: 'done', message: '长图已生成' };
     return result.captureId;
   } catch (error) {
     const message = formatCaptureError(error);
@@ -207,7 +207,7 @@ export default defineBackground(() => {
 
     if (action.kind === 'capture') {
       void runCaptureForActiveTab(tab ? { id: tab.id, url: targetUrl } : undefined).catch((err) => {
-        const message = err instanceof Error ? err.message : '生成长截图失败，请重试。';
+        const message = err instanceof Error ? err.message : '生成长图失败，请重试。';
         if (typeof tab?.id === 'number') {
           void notifyTabToast(tab.id, message, 'error', 4200);
         }
@@ -227,11 +227,17 @@ export default defineBackground(() => {
           if (!targetTab) {
             targetTab = (await browser.tabs.query({ active: true, currentWindow: true }))[0];
           }
+          if (!isCapturing && typeof targetTab?.id === 'number' && isSafeHttpUrl(targetTab.url)) {
+            await notifyTabToast(targetTab.id, '正在生成长图…', 'info', 30_000);
+          }
           await runCaptureForActiveTab(
             targetTab && typeof targetTab.id === 'number'
               ? { id: targetTab.id, url: targetTab.url }
               : undefined,
           );
+          if (typeof targetTab?.id === 'number') {
+            void notifyTabToast(targetTab.id, '长图已生成，正在打开工作台', 'success', 2000);
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : '生成长图失败，请重试。';
           if (typeof targetTab?.id === 'number') {
@@ -262,17 +268,17 @@ export default defineBackground(() => {
   browser.runtime.onConnect.addListener((port) => {
     handleCaptureUploadPort(port, {
       onSaving: () => {
-        activeProgress = { status: 'saving', message: '正在保存到本地工作台...' };
+        activeProgress = { status: 'saving', message: '正在保存到本地工作台…' };
       },
       onSaveCapture: async (record) => {
         try {
           await saveCapture(record);
-          activeProgress = { status: 'done', message: '长截图已生成' };
+          activeProgress = { status: 'done', message: '长图已生成' };
           await Promise.allSettled([refreshContextMenus(), openWorkbenchTab(record.id)]);
         } catch (error) {
           activeProgress = {
             status: 'error',
-            message: error instanceof Error ? error.message : '保存长截图失败，请重试。',
+            message: error instanceof Error ? error.message : '保存长图失败，请重试。',
           };
           throw error;
         }
@@ -307,7 +313,7 @@ export default defineBackground(() => {
 
       if (req.type === 'PROXY_FETCH_ASSET' && typeof req.url === 'string') {
         if (!isCapturing || sender.tab?.id !== activeCaptureTabId) {
-          sendResponse({ ok: false, error: '仅允许在当前活动截图任务中代理拉取资源' });
+          sendResponse({ ok: false, error: '当前没有进行中的长图任务，无法加载资源。' });
           return undefined;
         }
         void handleProxyFetch(req.url).then((res) => sendResponse(res));
@@ -364,7 +370,7 @@ export default defineBackground(() => {
           .catch((error) =>
             sendResponse({
               ok: false,
-              error: error instanceof Error ? error.message : '生成长截图失败，请重试。',
+              error: error instanceof Error ? error.message : '生成长图失败，请重试。',
             }),
           );
         return true;

@@ -1,5 +1,10 @@
-import { getImageFormatMeta } from './image-format';
-import { buildMultiPagePdf, type PdfImageInput } from './pdf-export';
+import { getImageFormatMeta, LOSSY_IMAGE_QUALITY } from './image-format';
+import {
+  buildMultiPagePdf,
+  clampPdfMarginPt,
+  clampPdfPageWidthPt,
+  type PdfImageInput,
+} from './pdf-export';
 import { sanitizeFilename } from './platform';
 import {
   buildSliceSegments,
@@ -39,7 +44,8 @@ export interface ResolvedPastePlan {
   enabledSlices: SliceSegment[];
   maxEdge: number | null;
   imageFormat: ImageExportFormat;
-  jpegQuality: number;
+  pdfPageWidthPt: number;
+  pdfMarginPt: number;
 }
 
 export interface BuiltPasteBundle {
@@ -86,7 +92,14 @@ export function resolvePastePlan(
     enabledSlices,
     maxEdge,
     imageFormat: matchedPlan?.imageFormat ?? preferences.imageFormat,
-    jpegQuality: matchedPlan?.jpegQuality ?? preferences.jpegQuality,
+    pdfPageWidthPt: clampPdfPageWidthPt(
+      matchedPlan?.pdfPageWidthPt ?? preferences.pdfPageWidthPt,
+      preferences.pdfPageWidthPt,
+    ),
+    pdfMarginPt: clampPdfMarginPt(
+      matchedPlan?.pdfMarginPt ?? preferences.pdfMarginPt,
+      preferences.pdfMarginPt,
+    ),
   };
 }
 
@@ -113,14 +126,14 @@ function createTileBitmapLeasePool(
   return {
     acquire(tileIndex: number): Promise<ImageBitmap> {
       if (closed) {
-        return Promise.reject(new Error('切片位图缓存池已关闭。'));
+        return Promise.reject(new Error('切片处理已中止，请重试。'));
       }
       const existing = bitmapTasks.get(tileIndex);
       if (existing) return existing;
 
       const tile = tiles[tileIndex];
       if (!tile) {
-        return Promise.reject(new Error(`缺少第 ${tileIndex + 1} 块长图条带数据。`));
+        return Promise.reject(new Error(`缺少第 ${tileIndex + 1} 块长图数据。`));
       }
 
       const task = createImageBitmap(tile.blob);
@@ -170,7 +183,6 @@ async function renderPlannedSliceInServiceWorker(
   renderPlan: TileSliceRenderPlan,
   leasePool: TileBitmapLeasePool,
   format: ImageExportFormat,
-  jpegQuality: number,
 ): Promise<RenderedPasteSlice> {
   const { outputWidth, outputHeight, segments } = renderPlan;
   const canvas = new OffscreenCanvas(outputWidth, outputHeight);
@@ -178,7 +190,7 @@ async function renderPlannedSliceInServiceWorker(
   try {
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('后台渲染上下文创建失败，请稍后重试。');
+      throw new Error('无法创建绘图画布，请稍后重试。');
     }
 
     ctx.imageSmoothingEnabled = true;
@@ -211,7 +223,7 @@ async function renderPlannedSliceInServiceWorker(
     const formatMeta = getImageFormatMeta(format);
     const blob = await canvas.convertToBlob({
       type: formatMeta.mimeType,
-      quality: formatMeta.lossy ? jpegQuality : undefined,
+      quality: formatMeta.lossy ? LOSSY_IMAGE_QUALITY : undefined,
     });
     const bytes = new Uint8Array(await blob.arrayBuffer());
 
@@ -248,7 +260,7 @@ async function renderCaptureSlicesInServiceWorker(
 
   try {
     return await runWithConcurrency(slicePlans, PASTE_ENCODE_CONCURRENCY, (renderPlan) =>
-      renderPlannedSliceInServiceWorker(renderPlan, leasePool, format, plan.jpegQuality),
+      renderPlannedSliceInServiceWorker(renderPlan, leasePool, format),
     );
   } finally {
     await leasePool.closeAll();
@@ -328,5 +340,8 @@ export async function buildPastePdfForCapture(
 ): Promise<BuiltPasteBundle> {
   const plan = resolvePastePlan(capture, preferences, savedPlan);
   const renderedSlices = await renderCaptureSlicesInServiceWorker(capture, plan, 'jpeg');
-  return assemblePastePdfBundle(renderedSlices, capture.title, preferences);
+  return assemblePastePdfBundle(renderedSlices, capture.title, {
+    pdfPageWidthPt: plan.pdfPageWidthPt,
+    pdfMarginPt: plan.pdfMarginPt,
+  });
 }

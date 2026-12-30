@@ -3,8 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMultiPagePdf,
   buildSinglePagePdf,
+  clampPdfMarginPt,
+  clampPdfPageWidthPt,
   computePdfPageLayout,
   MAX_PDF_PAGE_DIMENSION_PT,
+  MAX_PDF_PAGE_WIDTH_PT,
+  MIN_PDF_PAGE_WIDTH_PT,
 } from './pdf-export';
 
 // Minimal valid 1x1 opaque PNG pixel
@@ -66,5 +70,15 @@ describe('pdf-export', () => {
 
   it('throws when trying to export an empty slice list', async () => {
     await expect(buildMultiPagePdf([])).rejects.toThrow();
+  });
+
+  it('clamps PDF width and margin consistently with storage bounds', () => {
+    expect(clampPdfPageWidthPt(50)).toBe(MIN_PDF_PAGE_WIDTH_PT);
+    expect(clampPdfPageWidthPt(99999)).toBe(MAX_PDF_PAGE_WIDTH_PT);
+    expect(clampPdfPageWidthPt(Number.NaN, 595)).toBe(595);
+    expect(clampPdfMarginPt(-10)).toBe(0);
+    expect(clampPdfMarginPt(999)).toBe(120);
+    expect(clampPdfMarginPt(Number.NaN, 12)).toBe(12);
+    expect(computePdfPageLayout(1000, 1000, 99999, 0).pageWidth).toBe(MAX_PDF_PAGE_WIDTH_PT);
   });
 });

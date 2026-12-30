@@ -148,7 +148,7 @@ export function handleCaptureUploadPort(
   const refreshTimeout = () => {
     clearTimer();
     timer = setTimeout(() => {
-      failUpload('接收长图分包数据超时，请重试。', true);
+      failUpload('长图数据传输超时，请重试。', true);
     }, timeoutMs);
   };
 
@@ -170,7 +170,7 @@ export function handleCaptureUploadPort(
 
     if (msg.kind === 'start') {
       if (!isValidUploadMeta(msg.meta)) {
-        failUpload('长图元数据格式无效。');
+        failUpload('长图数据信息无效。');
         return;
       }
       meta = msg.meta;
@@ -182,12 +182,12 @@ export function handleCaptureUploadPort(
 
     if (msg.kind === 'tile-start') {
       if (!meta || activeTile !== null) {
-        failUpload('长图条带传输顺序异常。');
+        failUpload('长图分块顺序异常。');
         return;
       }
       const parsed = isValidTileHeader(msg);
       if (!parsed || parsed.index !== tiles.length) {
-        failUpload('长图条带头部信息无效。');
+        failUpload('长图分块信息无效。');
         return;
       }
       activeTile = parsed;
@@ -197,25 +197,25 @@ export function handleCaptureUploadPort(
 
     if (msg.kind === 'tile-chunk') {
       if (!meta || !activeTile || typeof msg.base64 !== 'string') {
-        failUpload('长图条带数据包格式无效。');
+        failUpload('长图分块数据无效。');
         return;
       }
       try {
         tileChunks.push(base64ToBytes(msg.base64));
       } catch {
-        failUpload('长图条带数据解码失败。');
+        failUpload('长图分块读取失败，请重试。');
       }
       return;
     }
 
     if (msg.kind === 'tile-end') {
       if (!meta || !activeTile || tileChunks.length === 0) {
-        failUpload('长图条带数据为空或未完整结束。');
+        failUpload('长图分块数据不完整，请重试。');
         return;
       }
       const blob = new Blob(tileChunks, { type: activeTile.mimeType });
       if (blob.size === 0) {
-        failUpload('长图条带数据为空，请重试。');
+        failUpload('长图分块数据为空，请重试。');
         return;
       }
       tiles.push({
@@ -232,7 +232,7 @@ export function handleCaptureUploadPort(
 
     if (msg.kind === 'end') {
       if (!meta || activeTile !== null || tiles.length !== meta.tileCount) {
-        failUpload('长图条带数量不完整，保存失败。');
+        failUpload('长图分块数量不完整，保存失败。');
         return;
       }
       aborted = true;

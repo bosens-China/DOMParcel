@@ -1,5 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { isValidImageExportFormat } from './image-format';
+import { isValidImageExportFormat, LOSSY_IMAGE_QUALITY } from './image-format';
+import {
+  clampPdfMarginPt,
+  clampPdfPageWidthPt,
+  DEFAULT_PDF_MARGIN_PT,
+  DEFAULT_PDF_PAGE_WIDTH_PT,
+} from './pdf-export';
 import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE } from './slicing';
 import { sumCaptureTilesBytes } from './tile-layout';
 import type { CaptureRecord, CaptureSlicePlan, CaptureSummary, UserPreferences } from './types';
@@ -27,9 +33,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   defaultPreset: 'conservative',
   customMaxEdge: 1568,
   imageFormat: 'webp',
-  jpegQuality: 0.92,
-  pdfPageWidthPt: 595,
-  pdfMarginPt: 0,
+  jpegQuality: LOSSY_IMAGE_QUALITY,
+  pdfPageWidthPt: DEFAULT_PDF_PAGE_WIDTH_PT,
+  pdfMarginPt: DEFAULT_PDF_MARGIN_PT,
 };
 
 export function isCaptureExpired(capturedAt: number, now = Date.now()): boolean {
@@ -40,12 +46,11 @@ function clampPreferences(prefs: UserPreferences): UserPreferences {
   const customMaxEdge = Number.isFinite(prefs.customMaxEdge)
     ? Math.min(MAX_CUSTOM_MAX_EDGE, Math.max(MIN_CUSTOM_MAX_EDGE, Math.round(prefs.customMaxEdge)))
     : DEFAULT_PREFERENCES.customMaxEdge;
-  const pdfPageWidthPt = Number.isFinite(prefs.pdfPageWidthPt)
-    ? Math.min(4000, Math.max(200, Math.round(prefs.pdfPageWidthPt)))
-    : DEFAULT_PREFERENCES.pdfPageWidthPt;
-  const pdfMarginPt = Number.isFinite(prefs.pdfMarginPt)
-    ? Math.min(120, Math.max(0, Math.round(prefs.pdfMarginPt)))
-    : DEFAULT_PREFERENCES.pdfMarginPt;
+  const pdfPageWidthPt = clampPdfPageWidthPt(
+    prefs.pdfPageWidthPt,
+    DEFAULT_PREFERENCES.pdfPageWidthPt,
+  );
+  const pdfMarginPt = clampPdfMarginPt(prefs.pdfMarginPt, DEFAULT_PREFERENCES.pdfMarginPt);
 
   const imageFormat = isValidImageExportFormat(prefs.imageFormat)
     ? prefs.imageFormat
@@ -54,6 +59,7 @@ function clampPreferences(prefs: UserPreferences): UserPreferences {
   return {
     ...prefs,
     imageFormat,
+    jpegQuality: LOSSY_IMAGE_QUALITY,
     customMaxEdge,
     pdfPageWidthPt,
     pdfMarginPt,
@@ -276,6 +282,10 @@ function isFiniteNumberArray(value: unknown): value is number[] {
   );
 }
 
+function isOptionalFiniteNumber(value: unknown): value is number | undefined {
+  return value === undefined || (typeof value === 'number' && Number.isFinite(value));
+}
+
 function isValidSlicePlan(value: unknown): value is CaptureSlicePlan {
   if (!value || typeof value !== 'object') return false;
   const plan = value as Partial<CaptureSlicePlan>;
@@ -293,11 +303,35 @@ function isValidSlicePlan(value: unknown): value is CaptureSlicePlan {
     isFiniteNumberArray(plan.cutPoints) &&
     isFiniteNumberArray(plan.disabledIndexes) &&
     isValidImageExportFormat(plan.imageFormat) &&
-    typeof plan.jpegQuality === 'number' &&
-    Number.isFinite(plan.jpegQuality) &&
+    isOptionalFiniteNumber(plan.pdfPageWidthPt) &&
+    isOptionalFiniteNumber(plan.pdfMarginPt) &&
     typeof plan.updatedAt === 'number' &&
     Number.isFinite(plan.updatedAt)
   );
+}
+
+function sanitizeSlicePlan(plan: CaptureSlicePlan): CaptureSlicePlan {
+  const sanitized: CaptureSlicePlan = {
+    captureId: plan.captureId,
+    preset: plan.preset,
+    customMaxEdge: Math.min(
+      MAX_CUSTOM_MAX_EDGE,
+      Math.max(MIN_CUSTOM_MAX_EDGE, Math.round(plan.customMaxEdge)),
+    ),
+    cropTop: plan.cropTop,
+    cropBottom: plan.cropBottom,
+    cutPoints: plan.cutPoints,
+    disabledIndexes: plan.disabledIndexes,
+    imageFormat: plan.imageFormat,
+    updatedAt: plan.updatedAt,
+  };
+  if (plan.pdfPageWidthPt !== undefined) {
+    sanitized.pdfPageWidthPt = clampPdfPageWidthPt(plan.pdfPageWidthPt);
+  }
+  if (plan.pdfMarginPt !== undefined) {
+    sanitized.pdfMarginPt = clampPdfMarginPt(plan.pdfMarginPt);
+  }
+  return sanitized;
 }
 
 let slicePlanSaveChain: Promise<unknown> = Promise.resolve();
@@ -307,7 +341,7 @@ function readValidSlicePlanMap(raw: unknown): Record<string, CaptureSlicePlan> {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
       if (isValidSlicePlan(entry) && entry.captureId === id) {
-        map[id] = entry;
+        map[id] = sanitizeSlicePlan(entry);
       }
     }
   }
@@ -340,7 +374,7 @@ export function saveSlicePlan(plan: CaptureSlicePlan): Promise<void> {
     const result = await browser.storage.local.get(SLICE_PLANS_STORAGE_KEY);
     const map = readValidSlicePlanMap(result[SLICE_PLANS_STORAGE_KEY]);
 
-    map[plan.captureId] = plan;
+    map[plan.captureId] = sanitizeSlicePlan(plan);
 
     const sortedEntries = Object.entries(map)
       .sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0))

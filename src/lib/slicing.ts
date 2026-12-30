@@ -11,28 +11,28 @@ export interface SlicePresetConfig {
 export const SLICE_PRESETS: readonly SlicePresetConfig[] = [
   {
     id: 'conservative',
-    label: '保守高清 · 1568px（推荐）',
-    shortLabel: '1568px 保守',
-    description: '兼顾 Claude / ChatGPT / Gemini，小字参数完全不压糊',
+    label: '通用高清 · 1568 px（推荐）',
+    shortLabel: '1568 px 通用',
+    description: '兼顾 Claude / ChatGPT / Gemini，小字参数清晰可读',
     maxEdge: 1568,
   },
   {
     id: 'chatgpt',
-    label: 'ChatGPT / Gemini · 2048px',
-    shortLabel: '2048px 均衡',
-    description: '卡在 ChatGPT 压缩线内，切片张数更少',
+    label: 'ChatGPT / Gemini · 2048 px',
+    shortLabel: '2048 px 均衡',
+    description: '控制在 ChatGPT 清晰度上限内，切片张数更少',
     maxEdge: 2048,
   },
   {
     id: 'gemini',
-    label: 'Gemini 宽容 · 3072px',
-    shortLabel: '3072px 长图',
-    description: '适合主要喂给 Gemini 的超长详情页',
+    label: 'Gemini 大图 · 3072 px',
+    shortLabel: '3072 px 长图',
+    description: '适合主要交给 Gemini 分析的超长页面',
     maxEdge: 3072,
   },
   {
     id: 'original',
-    label: '不切分（整张长图）',
+    label: '不切分（完整长图）',
     shortLabel: '整张不切',
     description: '保持完整单张长图，不自动切片',
     maxEdge: null,
@@ -259,4 +259,64 @@ export function buildSliceSegments(
   }
 
   return segments;
+}
+
+/**
+ * 切割线增删或首尾裁剪变化后，按旧禁用区间在新切片中的覆盖占比映射禁用索引，
+ * 避免新增/删除单条切割线或微调裁剪时意外清空已跳过的切片状态。
+ */
+export function remapDisabledIndexes(
+  prevCropTop: number,
+  prevCropBottom: number,
+  prevCutPoints: number[],
+  prevDisabledIndexes: ReadonlySet<number>,
+  nextCropTop: number,
+  nextCropBottom: number,
+  nextCutPoints: number[],
+): Set<number> {
+  if (prevDisabledIndexes.size === 0) {
+    return new Set();
+  }
+
+  const prevCuts = normalizeCutPoints(prevCutPoints, prevCropTop, prevCropBottom, 1);
+  const prevBounds = [Math.round(prevCropTop), ...prevCuts, Math.round(prevCropBottom)];
+  const disabledRanges: Array<{ yStart: number; yEnd: number }> = [];
+
+  for (let i = 0; i < prevBounds.length - 1; i += 1) {
+    if (!prevDisabledIndexes.has(i)) continue;
+    const yStart = prevBounds[i]!;
+    const yEnd = prevBounds[i + 1]!;
+    if (yEnd > yStart) {
+      disabledRanges.push({ yStart, yEnd });
+    }
+  }
+
+  if (disabledRanges.length === 0) {
+    return new Set();
+  }
+
+  const nextCuts = normalizeCutPoints(nextCutPoints, nextCropTop, nextCropBottom, 1);
+  const nextBounds = [Math.round(nextCropTop), ...nextCuts, Math.round(nextCropBottom)];
+  const nextDisabled = new Set<number>();
+
+  for (let i = 0; i < nextBounds.length - 1; i += 1) {
+    const segStart = nextBounds[i]!;
+    const segEnd = nextBounds[i + 1]!;
+    const segHeight = segEnd - segStart;
+    if (segHeight <= 0) continue;
+
+    let covered = 0;
+    for (const range of disabledRanges) {
+      const overlap = Math.min(segEnd, range.yEnd) - Math.max(segStart, range.yStart);
+      if (overlap > 0) {
+        covered += overlap;
+      }
+    }
+
+    if (covered * 2 > segHeight) {
+      nextDisabled.add(i);
+    }
+  }
+
+  return nextDisabled;
 }

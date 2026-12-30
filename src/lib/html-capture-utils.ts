@@ -24,7 +24,7 @@ export function assertCapturableUrl(url: string | undefined): void {
     throw new Error('本地文件页面（file://）受浏览器安全策略限制，请在普通网页中使用。');
   }
   if (RESTRICTED_PROTOCOLS.some((protocol) => lower.startsWith(protocol))) {
-    throw new Error('浏览器内置或特殊协议页面不支持截图，请切换到普通网页后再试。');
+    throw new Error('浏览器内置或特殊协议页面不支持生成长图，请切换到普通网页后再试。');
   }
   if (
     lower.startsWith('https://chrome.google.com/webstore') ||

@@ -17,7 +17,8 @@ export interface CaptureSlicePlan {
   cutPoints: number[];
   disabledIndexes: number[];
   imageFormat: ImageExportFormat;
-  jpegQuality: number;
+  pdfPageWidthPt?: number;
+  pdfMarginPt?: number;
   updatedAt: number;
 }
 

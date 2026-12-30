@@ -5,7 +5,22 @@ import { PDFDocument } from 'pdf-lib';
  * 限制在此范围内可确保 Chrome、macOS 预览与多模态 AI 稳定解析。
  */
 export const MAX_PDF_PAGE_DIMENSION_PT = 14400;
+export const MIN_PDF_PAGE_WIDTH_PT = 200;
+export const MAX_PDF_PAGE_WIDTH_PT = 4000;
 export const DEFAULT_PDF_PAGE_WIDTH_PT = 595;
+export const MIN_PDF_MARGIN_PT = 0;
+export const MAX_PDF_MARGIN_PT = 120;
+export const DEFAULT_PDF_MARGIN_PT = 0;
+
+export function clampPdfPageWidthPt(value: number, fallback = DEFAULT_PDF_PAGE_WIDTH_PT): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(MAX_PDF_PAGE_WIDTH_PT, Math.max(MIN_PDF_PAGE_WIDTH_PT, Math.round(value)));
+}
+
+export function clampPdfMarginPt(value: number, fallback = DEFAULT_PDF_MARGIN_PT): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(MAX_PDF_MARGIN_PT, Math.max(MIN_PDF_MARGIN_PT, Math.round(value)));
+}
 
 export type PdfEmbedImageFormat = 'png' | 'jpeg';
 
@@ -26,7 +41,7 @@ export function computePdfPageLayout(
   imageWidth: number,
   imageHeight: number,
   pageWidthPt = DEFAULT_PDF_PAGE_WIDTH_PT,
-  marginPt = 0,
+  marginPt = DEFAULT_PDF_MARGIN_PT,
 ): {
   pageWidth: number;
   pageHeight: number;
@@ -34,13 +49,8 @@ export function computePdfPageLayout(
   drawHeight: number;
   margin: number;
 } {
-  const safeInputMargin = Number.isFinite(marginPt) ? marginPt : 0;
-  const safeInputWidth = Number.isFinite(pageWidthPt) ? pageWidthPt : DEFAULT_PDF_PAGE_WIDTH_PT;
-  const safeMargin = Math.max(0, Math.min(120, Math.round(safeInputMargin)));
-  const requestedPageWidth = Math.max(
-    safeMargin * 2 + 100,
-    Math.min(MAX_PDF_PAGE_DIMENSION_PT, Math.round(safeInputWidth)),
-  );
+  const safeMargin = clampPdfMarginPt(marginPt);
+  const requestedPageWidth = Math.max(safeMargin * 2 + 100, clampPdfPageWidthPt(pageWidthPt));
   const contentWidth = requestedPageWidth - safeMargin * 2;
   const aspectRatio = Math.max(1, imageHeight) / Math.max(1, imageWidth);
 

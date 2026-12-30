@@ -40,6 +40,11 @@ export interface TileDrawSegment {
   destHeight: number;
 }
 
+export interface VerticalRange {
+  yStart: number;
+  yEnd: number;
+}
+
 export interface TileSliceRenderPlan {
   clampedStart: number;
   clampedEnd: number;
@@ -49,6 +54,50 @@ export interface TileSliceRenderPlan {
   outputHeight: number;
   clampedByCanvasLimit: boolean;
   segments: TileDrawSegment[];
+}
+
+/**
+ * 规整一组垂直像素区间：裁剪到 [0, totalHeight]、剔除空区间、排序并合并重叠或相邻区间。
+ */
+export function normalizeVerticalRanges(
+  ranges: readonly VerticalRange[],
+  totalHeight: number,
+): VerticalRange[] {
+  const safeTotalHeight = Number.isFinite(totalHeight) ? Math.max(0, Math.round(totalHeight)) : 0;
+  if (safeTotalHeight <= 0 || ranges.length === 0) {
+    return [];
+  }
+
+  const valid: VerticalRange[] = [];
+  for (const range of ranges) {
+    if (!Number.isFinite(range.yStart) || !Number.isFinite(range.yEnd)) {
+      continue;
+    }
+    const yStart = Math.max(0, Math.min(safeTotalHeight, Math.round(range.yStart)));
+    const yEnd = Math.max(0, Math.min(safeTotalHeight, Math.round(range.yEnd)));
+    if (yEnd > yStart) {
+      valid.push({ yStart, yEnd });
+    }
+  }
+
+  if (valid.length === 0) {
+    return [];
+  }
+
+  valid.sort((a, b) => a.yStart - b.yStart || a.yEnd - b.yEnd);
+
+  const merged: VerticalRange[] = [valid[0]!];
+  for (let i = 1; i < valid.length; i += 1) {
+    const next = valid[i]!;
+    const current = merged.at(-1)!;
+    if (next.yStart <= current.yEnd) {
+      current.yEnd = Math.max(current.yEnd, next.yEnd);
+    } else {
+      merged.push({ yStart: next.yStart, yEnd: next.yEnd });
+    }
+  }
+
+  return merged;
 }
 
 /**
@@ -167,6 +216,89 @@ export function planTileSliceDraws(
     clampedEnd,
     sourceWidth: safeTotalWidth,
     sourceHeight,
+    outputWidth,
+    outputHeight,
+    clampedByCanvasLimit,
+    segments,
+  };
+}
+
+/**
+ * 将多段不连续的垂直区间无缝拼接映射到同一输出画布，供剔除跳过切片后的单页长图导出。
+ */
+export function planTileMultiRangeDraws(
+  tiles: readonly TileGeometry[],
+  totalWidth: number,
+  totalHeight: number,
+  ranges: readonly VerticalRange[],
+  maxEdge: number | null,
+): TileSliceRenderPlan {
+  const safeTotalWidth = Math.max(1, Math.round(totalWidth));
+  const safeTotalHeight = Math.max(1, Math.round(totalHeight));
+  const merged = normalizeVerticalRanges(ranges, safeTotalHeight);
+
+  if (merged.length === 0) {
+    throw new Error('没有可导出的长图区域。');
+  }
+
+  const totalSourceHeight = merged.reduce((sum, range) => sum + (range.yEnd - range.yStart), 0);
+  const clampedByCanvasLimit =
+    maxEdge === null && Math.max(safeTotalWidth, totalSourceHeight) > MAX_CANVAS_DIMENSION;
+  const effectiveMaxEdge =
+    maxEdge === null ? MAX_CANVAS_DIMENSION : Math.min(maxEdge, MAX_CANVAS_DIMENSION);
+
+  const { outputWidth, outputHeight } = computeOutputDimensions(
+    safeTotalWidth,
+    totalSourceHeight,
+    effectiveMaxEdge,
+  );
+
+  const segments: TileDrawSegment[] = [];
+  let cumulativeSourceY = 0;
+
+  for (const range of merged) {
+    for (let i = 0; i < tiles.length; i += 1) {
+      const tile = tiles[i]!;
+      const tileStart = tile.yOffset;
+      const tileEnd = tile.yOffset + tile.height;
+      const overlapStart = Math.max(range.yStart, tileStart);
+      const overlapEnd = Math.min(range.yEnd, tileEnd);
+
+      if (overlapEnd <= overlapStart) {
+        continue;
+      }
+
+      const stitchedStart = cumulativeSourceY + (overlapStart - range.yStart);
+      const stitchedEnd = cumulativeSourceY + (overlapEnd - range.yStart);
+      const destStart =
+        stitchedStart === 0 ? 0 : Math.round((stitchedStart / totalSourceHeight) * outputHeight);
+      const destEnd =
+        stitchedEnd === totalSourceHeight
+          ? outputHeight
+          : Math.round((stitchedEnd / totalSourceHeight) * outputHeight);
+      const destHeight = destEnd - destStart;
+
+      if (destHeight <= 0) {
+        continue;
+      }
+
+      segments.push({
+        tileIndex: i,
+        srcY: overlapStart - tileStart,
+        srcWidth: tile.width,
+        srcHeight: overlapEnd - overlapStart,
+        destY: destStart,
+        destHeight,
+      });
+    }
+    cumulativeSourceY += range.yEnd - range.yStart;
+  }
+
+  return {
+    clampedStart: merged[0]!.yStart,
+    clampedEnd: merged.at(-1)!.yEnd,
+    sourceWidth: safeTotalWidth,
+    sourceHeight: totalSourceHeight,
     outputWidth,
     outputHeight,
     clampedByCanvasLimit,

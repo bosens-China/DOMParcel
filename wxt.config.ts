@@ -24,7 +24,7 @@ export default defineConfig({
   manifest: {
     name: 'DOMParcel',
     description:
-      '纯本地网页长图插件：从已渲染 HTML 直出完整长图，按 AI 清晰度自动切片，支持右键或快捷键一键粘贴多图切片与高清多页 PDF',
+      '纯本地网页长图扩展：一键生成完整长图，按 AI 清晰度自动切片，支持右键或快捷键粘贴多张切片与高清多页 PDF',
     permissions: ['activeTab', 'scripting', 'tabs', 'storage', 'contextMenus'],
     host_permissions: ['<all_urls>'],
     commands: {
@@ -33,7 +33,7 @@ export default defineConfig({
           default: 'Alt+Shift+S',
           mac: 'Alt+Shift+S',
         },
-        description: '基于当前已渲染 HTML 生成长图并打开工作台',
+        description: '生成当前网页长图并打开工作台',
       },
       'paste-latest-slices': {
         suggested_key: {

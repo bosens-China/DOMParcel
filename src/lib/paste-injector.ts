@@ -183,7 +183,7 @@ export async function injectFilesIntoPage(
   return {
     ok: false,
     error: isPdfOnly
-      ? '未检测到可上传 PDF 的输入框，请先点击 AI 对话输入框后再试。'
-      : '未检测到可上传图片的输入框，请先点击 AI 对话输入框后再试。',
+      ? '未检测到可粘贴 PDF 的输入框，请先点击 AI 对话输入框后再试。'
+      : '未检测到可粘贴图片的输入框，请先点击 AI 对话输入框后再试。',
   };
 }

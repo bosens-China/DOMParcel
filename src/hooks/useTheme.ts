@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import {
   DEFAULT_PREFERENCES,
   loadPreferences,
@@ -55,7 +56,11 @@ export function useTheme() {
 
   async function setTheme(next: ThemeMode) {
     setThemeState(next);
-    await savePreferences({ theme: next });
+    try {
+      await savePreferences({ theme: next });
+    } catch {
+      toast.error('保存主题设置失败，请稍后重试。');
+    }
   }
 
   async function toggleLightDark() {

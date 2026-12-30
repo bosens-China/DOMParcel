@@ -163,8 +163,8 @@ export async function pasteCaptureToTab(
   if (activePasteMode !== null) {
     const busyText =
       activePasteMode === 'pdf'
-        ? '已有长图 PDF 粘贴任务正在进行，请稍候...'
-        : '已有长图切片粘贴任务正在进行，请稍候...';
+        ? '已有长图 PDF 粘贴任务正在进行，请稍候…'
+        : '已有长图切片粘贴任务正在进行，请稍候…';
     await notifyTabToast(tabId, busyText, 'info', 2000);
     return;
   }
@@ -190,7 +190,7 @@ export async function pasteCaptureToTab(
       return;
     }
 
-    const preparingText = mode === 'pdf' ? '正在生成高清多页 PDF...' : '正在切分并准备高清切片...';
+    const preparingText = mode === 'pdf' ? '正在生成高清多页 PDF…' : '正在切分并准备高清切片…';
     await notifyTabToast(tabId, preparingText, 'info', LOADING_TOAST_MAX_MS);
 
     const [preferences, savedPlan] = await Promise.all([

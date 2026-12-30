@@ -3,6 +3,7 @@ import {
   CAPTURE_TILE_MAX_PIXEL_HEIGHT,
   computeCaptureTileRects,
   MAX_CANVAS_DIMENSION,
+  planTileMultiRangeDraws,
   planTileSliceDraws,
   resolveCaptureViewBoxHeight,
   runWithConcurrency,
@@ -103,5 +104,44 @@ describe('tile-layout', () => {
   it('clamps inflated SnapDOM viewBox height to real live document scrollable height', () => {
     expect(resolveCaptureViewBoxHeight(172654, 87639, false)).toBe(87639);
     expect(resolveCaptureViewBoxHeight(172654, 87639, true)).toBe(172654);
+  });
+
+  it('plans seamless multi-range draws with deleted middle blocks and canvas clamping', () => {
+    const tiles: TileGeometry[] = Array.from({ length: 5 }, (_, index) => ({
+      index,
+      yOffset: index * 4096,
+      width: 2000,
+      height: 4096,
+    }));
+
+    // 跳过中间 [4096, 8192]，保留 [0, 4096] 和 [8192, 20480]（总高 16384 > 16000）
+    const plan = planTileMultiRangeDraws(
+      tiles,
+      2000,
+      20480,
+      [
+        { yStart: 0, yEnd: 4096 },
+        { yStart: 8192, yEnd: 16384 },
+        { yStart: 16384, yEnd: 20480 },
+      ],
+      null,
+    );
+    expect(plan.sourceHeight).toBe(16384);
+    expect(plan.clampedByCanvasLimit).toBe(true);
+    expect(plan.outputHeight).toBe(MAX_CANVAS_DIMENSION);
+    expect(plan.segments.map((s) => s.tileIndex)).toEqual([0, 2, 3, 4]);
+    expect(plan.segments[0]?.destY).toBe(0);
+
+    for (let i = 1; i < plan.segments.length; i += 1) {
+      const prev = plan.segments[i - 1]!;
+      const cur = plan.segments[i]!;
+      expect(cur.destY).toBe(prev.destY + prev.destHeight);
+    }
+    const last = plan.segments.at(-1)!;
+    expect(last.destY + last.destHeight).toBe(plan.outputHeight);
+
+    expect(() => planTileMultiRangeDraws(tiles, 2000, 20480, [], null)).toThrow(
+      '没有可导出的长图区域',
+    );
   });
 });

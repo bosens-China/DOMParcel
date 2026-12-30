@@ -61,7 +61,7 @@ async function encodeTileCanvas(
       blob = await canvasToBlob(canvas, attemptedMime);
     }
     if (!blob || blob.size === 0) {
-      throw new Error('长图条带编码失败，请重试。');
+      throw new Error('长图分块处理失败，请重试。');
     }
     const buffer = await blob.arrayBuffer();
     return {
@@ -81,11 +81,11 @@ function summarizeCaptureWarnings(
   const messages = new Set<string>();
   for (const item of warnings) {
     if (item.code === 'canvas-clamp' || item.code === 'raster-clamp') {
-      messages.add('页面超过浏览器单画布高度上限，已自动等比微缩以保证整图完整渲染。');
+      messages.add('页面超过浏览器单画布高度上限，已自动等比微缩以保证长图完整生成。');
     } else if (item.code === 'iframe-cross-origin') {
       messages.add('页面包含受安全限制的跨域内嵌框架（iframe），相关区域可能无法完整显示。');
     } else if (item.code === 'image-fallback' || item.code === 'canvas-tainted') {
-      messages.add('个别外站图片因防盗链或网络受限未能内联，已按降级方式渲染。');
+      messages.add('个别外站图片因防盗链或网络受限无法加载，可能显示异常。');
     }
   }
   return [...messages];
@@ -93,7 +93,7 @@ function summarizeCaptureWarnings(
 
 async function runHtmlLongScreenshot(): Promise<string> {
   if (isRunningInTab) {
-    throw new Error('当前页面正在生成长截图，请稍候...');
+    throw new Error('当前页面正在生成长图，请稍候…');
   }
 
   isRunningInTab = true;
@@ -117,7 +117,7 @@ async function runHtmlLongScreenshot(): Promise<string> {
   const scale = resolveCaptureScale(cssWidth, window.devicePixelRatio || 1);
   const backgroundColor = resolvePageBackgroundColor();
 
-  reportProgress('正在读取已渲染 HTML 并内联页面图片...');
+  reportProgress('正在读取网页并加载图片…');
   const restoreFetch = installExtensionFetchProxy();
 
   try {
@@ -160,8 +160,8 @@ async function runHtmlLongScreenshot(): Promise<string> {
         const rect = tileRects[i]!;
         reportProgress(
           tileRects.length > 1
-            ? `正在分块渲染高清长图（${i + 1}/${tileRects.length}）...`
-            : '正在将 HTML 渲染为高清长图...',
+            ? `正在分块生成高清长图（${i + 1}/${tileRects.length}）…`
+            : '正在生成高清长图…',
         );
 
         const canvas = await capture.toCanvas({
@@ -206,7 +206,7 @@ async function runHtmlLongScreenshot(): Promise<string> {
       await Promise.allSettled(encodeTasks);
       throw firstEncodeError instanceof Error
         ? firstEncodeError
-        : new Error('长图分块编码失败，请重试。');
+        : new Error('长图分块处理失败，请重试。');
     }
 
     const rawTiles = await Promise.all(encodeTasks);
@@ -234,7 +234,7 @@ async function runHtmlLongScreenshot(): Promise<string> {
     const pixelWidth = assembledTiles[0]!.width;
     const warnings = summarizeCaptureWarnings(capture.warnings);
 
-    reportProgress('正在写入本地工作台...');
+    reportProgress('正在保存到本地工作台…');
     return await uploadTilesToBackground({
       url: window.location.href,
       title: document.title.trim() || '未命名网页',
@@ -278,7 +278,7 @@ export default defineUnlistedScript(() => {
         .catch((error) =>
           sendResponse({
             ok: false,
-            error: error instanceof Error ? error.message : '基于 HTML 生成长截图失败，请重试。',
+            error: error instanceof Error ? error.message : '生成长图失败，请重试。',
           }),
         );
       return true;

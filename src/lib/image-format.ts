@@ -1,5 +1,7 @@
 import type { ImageExportFormat } from './types';
 
+export const LOSSY_IMAGE_QUALITY = 0.92;
+
 export interface ImageFormatOption {
   id: ImageExportFormat;
   shortLabel: 'WebP' | 'PNG' | 'JPG';
@@ -18,7 +20,7 @@ export const IMAGE_FORMAT_OPTIONS: readonly ImageFormatOption[] = [
     extension: 'webp',
     mimeType: 'image/webp',
     lossy: true,
-    hint: '体积约为 PNG 的 1/8 且文字锐利，适合粘贴 AI 与分享（复制剪贴板固定为 PNG）。',
+    hint: '体积约为 PNG 的 1/8 且文字锐利，适合粘贴到 AI 与分享（复制剪贴板固定为 PNG）。',
   },
   {
     id: 'png',
@@ -36,7 +38,7 @@ export const IMAGE_FORMAT_OPTIONS: readonly ImageFormatOption[] = [
     extension: 'jpg',
     mimeType: 'image/jpeg',
     lossy: true,
-    hint: '兼容仅允许上传 JPG/PNG 后缀的传统网页系统。',
+    hint: '兼容仅支持 JPG/PNG 格式的网页。',
   },
 ] as const;
 

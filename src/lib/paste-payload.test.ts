@@ -43,7 +43,6 @@ describe('resolvePastePlan', () => {
       cutPoints: [],
       disabledIndexes: [],
       imageFormat: 'jpeg',
-      jpegQuality: 0.85,
       updatedAt: Date.now(),
     };
 
@@ -51,9 +50,11 @@ describe('resolvePastePlan', () => {
     expect(plan.maxEdge).toBe(1568);
     expect(plan.enabledSlices).toHaveLength(3);
     expect(plan.imageFormat).toBe('webp');
+    expect(plan.pdfPageWidthPt).toBe(DEFAULT_PREFERENCES.pdfPageWidthPt);
+    expect(plan.pdfMarginPt).toBe(DEFAULT_PREFERENCES.pdfMarginPt);
   });
 
-  it('applies matching Workbench edits including crop, custom cuts, and disabled slices', () => {
+  it('applies matching Workbench edits including crop, custom cuts, disabled slices, and per-capture PDF settings', () => {
     const savedPlan: CaptureSlicePlan = {
       captureId: 'cap-1',
       preset: 'chatgpt',
@@ -63,13 +64,16 @@ describe('resolvePastePlan', () => {
       cutPoints: [1400, 2800],
       disabledIndexes: [1],
       imageFormat: 'jpeg',
-      jpegQuality: 0.9,
+      pdfPageWidthPt: 800,
+      pdfMarginPt: 24,
       updatedAt: Date.now(),
     };
 
     const plan = resolvePastePlan(sampleCapture, DEFAULT_PREFERENCES, savedPlan);
     expect(plan.maxEdge).toBe(2048);
     expect(plan.imageFormat).toBe('jpeg');
+    expect(plan.pdfPageWidthPt).toBe(800);
+    expect(plan.pdfMarginPt).toBe(24);
     expect(plan.enabledSlices).toHaveLength(2);
     expect(plan.enabledSlices.map((s) => [s.yStart, s.yEnd])).toEqual([
       [200, 1400],
@@ -87,7 +91,6 @@ describe('resolvePastePlan', () => {
       cutPoints: [],
       disabledIndexes: [0],
       imageFormat: 'png',
-      jpegQuality: 0.92,
       updatedAt: Date.now(),
     };
 

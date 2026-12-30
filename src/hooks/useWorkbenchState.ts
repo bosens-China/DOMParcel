@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
+import { clampPdfMarginPt, clampPdfPageWidthPt } from '@/lib/pdf-export';
 import {
   buildSliceSegments,
   clampCropBounds,
@@ -8,10 +9,19 @@ import {
   insertCutPoint,
   moveCutPoint,
   normalizeCutPoints,
+  remapDisabledIndexes,
   resolveMaxEdge,
 } from '@/lib/slicing';
-import { savePreferences, saveSlicePlan } from '@/lib/storage';
-import type { ImageExportFormat, SlicePresetId } from '@/lib/types';
+import { PREFERENCES_STORAGE_KEY, savePreferences, saveSlicePlan } from '@/lib/storage';
+import type { ImageExportFormat, SlicePresetId, UserPreferences } from '@/lib/types';
+
+interface GlobalDefaultsSnapshot {
+  defaultPreset: SlicePresetId;
+  customMaxEdge: number;
+  imageFormat: ImageExportFormat;
+  pdfPageWidthPt: number;
+  pdfMarginPt: number;
+}
 
 export function useWorkbenchState(data: WorkbenchLoadedData) {
   const { capture, preferences, savedPlan } = data;
@@ -23,13 +33,28 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     ? clampCropBounds(capture.pixelHeight, matchedPlan.cropTop, matchedPlan.cropBottom)
     : { cropTop: 0, cropBottom: capture.pixelHeight };
 
+  const [globalDefaults, setGlobalDefaults] = useState<GlobalDefaultsSnapshot>(() => ({
+    defaultPreset: preferences.defaultPreset,
+    customMaxEdge: preferences.customMaxEdge,
+    imageFormat: preferences.imageFormat,
+    pdfPageWidthPt: preferences.pdfPageWidthPt,
+    pdfMarginPt: preferences.pdfMarginPt,
+  }));
+
   const [preset, setPreset] = useState<SlicePresetId>(initialPreset);
   const [customMaxEdge, setCustomMaxEdge] = useState(initialCustomMaxEdge);
   const [imageFormat, setImageFormat] = useState<ImageExportFormat>(
     matchedPlan?.imageFormat ?? preferences.imageFormat,
   );
-  const [pdfPageWidthPt, setPdfPageWidthPt] = useState(preferences.pdfPageWidthPt);
-  const [pdfMarginPt, setPdfMarginPt] = useState(preferences.pdfMarginPt);
+  const [pdfPageWidthPt, setPdfPageWidthPt] = useState(() =>
+    clampPdfPageWidthPt(
+      matchedPlan?.pdfPageWidthPt ?? preferences.pdfPageWidthPt,
+      preferences.pdfPageWidthPt,
+    ),
+  );
+  const [pdfMarginPt, setPdfMarginPt] = useState(() =>
+    clampPdfMarginPt(matchedPlan?.pdfMarginPt ?? preferences.pdfMarginPt, preferences.pdfMarginPt),
+  );
 
   const [cropTop, setCropTop] = useState(initialBounds.cropTop);
   const [cropBottom, setCropBottom] = useState(initialBounds.cropBottom);
@@ -55,6 +80,32 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
   }, [capture.title]);
 
   useEffect(() => {
+    const onStorageChange = (changes: Record<string, { newValue?: unknown }>, areaName: string) => {
+      if (areaName !== 'local' || !(PREFERENCES_STORAGE_KEY in changes)) return;
+      const next = changes[PREFERENCES_STORAGE_KEY]?.newValue as
+        Partial<UserPreferences> | undefined;
+      if (!next || typeof next !== 'object') return;
+      setGlobalDefaults((prev) => ({
+        defaultPreset: next.defaultPreset ?? prev.defaultPreset,
+        customMaxEdge:
+          typeof next.customMaxEdge === 'number' ? next.customMaxEdge : prev.customMaxEdge,
+        imageFormat: next.imageFormat ?? prev.imageFormat,
+        pdfPageWidthPt:
+          typeof next.pdfPageWidthPt === 'number'
+            ? clampPdfPageWidthPt(next.pdfPageWidthPt, prev.pdfPageWidthPt)
+            : prev.pdfPageWidthPt,
+        pdfMarginPt:
+          typeof next.pdfMarginPt === 'number'
+            ? clampPdfMarginPt(next.pdfMarginPt, prev.pdfMarginPt)
+            : prev.pdfMarginPt,
+      }));
+    };
+
+    browser.storage.onChanged.addListener(onStorageChange);
+    return () => browser.storage.onChanged.removeListener(onStorageChange);
+  }, []);
+
+  useEffect(() => {
     if (!hasUserEditedPlan) return;
     const timer = window.setTimeout(() => {
       void saveSlicePlan({
@@ -66,7 +117,8 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
         cutPoints,
         disabledIndexes: [...disabledIndexes],
         imageFormat,
-        jpegQuality: preferences.jpegQuality,
+        pdfPageWidthPt,
+        pdfMarginPt,
         updatedAt: Date.now(),
       }).catch(() => undefined);
     }, 150);
@@ -81,7 +133,8 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     cutPoints,
     disabledIndexes,
     imageFormat,
-    preferences.jpegQuality,
+    pdfPageWidthPt,
+    pdfMarginPt,
   ]);
 
   const resolvedMaxEdge = resolveMaxEdge(preset, customMaxEdge);
@@ -95,11 +148,12 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     disabledIndexes,
   );
 
-  function persistPref(partial: Parameters<typeof savePreferences>[0]) {
-    void savePreferences(partial).catch(() => {
-      toast.error('保存本地偏好失败，请稍后重试');
-    });
-  }
+  const differsFromGlobalDefaults =
+    preset !== globalDefaults.defaultPreset ||
+    (preset === 'custom' && customMaxEdge !== globalDefaults.customMaxEdge) ||
+    imageFormat !== globalDefaults.imageFormat ||
+    pdfPageWidthPt !== globalDefaults.pdfPageWidthPt ||
+    pdfMarginPt !== globalDefaults.pdfMarginPt;
 
   function bumpRevision() {
     setHasUserEditedPlan(true);
@@ -108,7 +162,6 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
 
   function changePreset(nextPreset: SlicePresetId) {
     setPreset(nextPreset);
-    persistPref({ defaultPreset: nextPreset });
     const nextMaxEdge = resolveMaxEdge(nextPreset, customMaxEdge);
     setCutPoints(computeAutoCutPoints(capture.pixelWidth, cropTop, cropBottom, nextMaxEdge));
     setDisabledIndexes(new Set());
@@ -117,8 +170,10 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
 
   function changeCustomMaxEdge(nextValue: number) {
     setCustomMaxEdge(nextValue);
-    persistPref({ customMaxEdge: nextValue });
-    if (preset !== 'custom') return;
+    if (preset !== 'custom') {
+      setHasUserEditedPlan(true);
+      return;
+    }
     const nextMaxEdge = resolveMaxEdge('custom', nextValue);
     setCutPoints(computeAutoCutPoints(capture.pixelWidth, cropTop, cropBottom, nextMaxEdge));
     setDisabledIndexes(new Set());
@@ -127,9 +182,20 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
 
   function changeCrop(nextTop: number, nextBottom: number) {
     const clamped = clampCropBounds(capture.pixelHeight, nextTop, nextBottom);
+    const nextCutPoints = normalizeCutPoints(cutPoints, clamped.cropTop, clamped.cropBottom);
+    const nextDisabled = remapDisabledIndexes(
+      cropTop,
+      cropBottom,
+      cutPoints,
+      disabledIndexes,
+      clamped.cropTop,
+      clamped.cropBottom,
+      nextCutPoints,
+    );
     setCropTop(clamped.cropTop);
     setCropBottom(clamped.cropBottom);
-    setCutPoints((prev) => normalizeCutPoints(prev, clamped.cropTop, clamped.cropBottom));
+    setCutPoints(nextCutPoints);
+    setDisabledIndexes(nextDisabled);
     bumpRevision();
   }
 
@@ -139,15 +205,38 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
   }
 
   function insertCut(targetY: number) {
-    setCutPoints((prev) => insertCutPoint(prev, targetY, cropTop, cropBottom));
-    setDisabledIndexes(new Set());
+    const nextCutPoints = insertCutPoint(cutPoints, targetY, cropTop, cropBottom);
+    if (nextCutPoints === cutPoints) {
+      return;
+    }
+    const nextDisabled = remapDisabledIndexes(
+      cropTop,
+      cropBottom,
+      cutPoints,
+      disabledIndexes,
+      cropTop,
+      cropBottom,
+      nextCutPoints,
+    );
+    setCutPoints(nextCutPoints);
+    setDisabledIndexes(nextDisabled);
     bumpRevision();
     toast.success('已新增一条切割线');
   }
 
   function removeCut(cutIndex: number) {
-    setCutPoints((prev) => prev.filter((_, idx) => idx !== cutIndex));
-    setDisabledIndexes(new Set());
+    const nextCutPoints = cutPoints.filter((_, idx) => idx !== cutIndex);
+    const nextDisabled = remapDisabledIndexes(
+      cropTop,
+      cropBottom,
+      cutPoints,
+      disabledIndexes,
+      cropTop,
+      cropBottom,
+      nextCutPoints,
+    );
+    setCutPoints(nextCutPoints);
+    setDisabledIndexes(nextDisabled);
     bumpRevision();
   }
 
@@ -183,17 +272,38 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
   function changeImageFormat(format: ImageExportFormat) {
     setHasUserEditedPlan(true);
     setImageFormat(format);
-    persistPref({ imageFormat: format });
   }
 
   function changePdfPageWidth(widthPt: number) {
-    setPdfPageWidthPt(widthPt);
-    persistPref({ pdfPageWidthPt: widthPt });
+    setHasUserEditedPlan(true);
+    setPdfPageWidthPt(clampPdfPageWidthPt(widthPt, pdfPageWidthPt));
   }
 
   function changePdfMargin(marginPt: number) {
-    setPdfMarginPt(marginPt);
-    persistPref({ pdfMarginPt: marginPt });
+    setHasUserEditedPlan(true);
+    setPdfMarginPt(clampPdfMarginPt(marginPt, pdfMarginPt));
+  }
+
+  async function saveAsGlobalDefaults(): Promise<void> {
+    try {
+      const saved = await savePreferences({
+        defaultPreset: preset,
+        customMaxEdge,
+        imageFormat,
+        pdfPageWidthPt,
+        pdfMarginPt,
+      });
+      setGlobalDefaults({
+        defaultPreset: saved.defaultPreset,
+        customMaxEdge: saved.customMaxEdge,
+        imageFormat: saved.imageFormat,
+        pdfPageWidthPt: saved.pdfPageWidthPt,
+        pdfMarginPt: saved.pdfMarginPt,
+      });
+      toast.success('已将当前参数保存为全局默认');
+    } catch {
+      toast.error('保存全局默认设置失败，请稍后重试。');
+    }
   }
 
   return {
@@ -201,9 +311,9 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     customMaxEdge,
     resolvedMaxEdge,
     imageFormat,
-    jpegQuality: preferences.jpegQuality,
     pdfPageWidthPt,
     pdfMarginPt,
+    differsFromGlobalDefaults,
     cropTop,
     cropBottom,
     cutPoints,
@@ -223,5 +333,6 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     changeImageFormat,
     changePdfPageWidth,
     changePdfMargin,
+    saveAsGlobalDefaults,
   };
 }

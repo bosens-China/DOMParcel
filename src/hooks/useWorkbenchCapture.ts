@@ -62,7 +62,7 @@ export function useWorkbenchCapture(): UseWorkbenchCaptureResult {
         if (cancelled) return;
 
         if (!targetRecord || targetRecord.tiles.length === 0) {
-          throw new Error('未找到对应的长图数据，可能已被清理。请回到网页重新点击插件生成。');
+          throw new Error('未找到对应的长图数据，可能已被清理。请回到网页重新点击扩展生成。');
         }
 
         const [decoded, savedPlan] = await Promise.all([
