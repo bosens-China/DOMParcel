@@ -3,25 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DOMParcel —— 面向多模态 AI 的网页长图与高清切片插件</title>
+    <title>DOMParcel | 面向多模态 AI 的网页长图与高清切片扩展</title>
+    <meta
+      name="description"
+      content="纯本地 Chrome 网页长图扩展。一键生成完整长图、按 AI 清晰度自动切片，右键或按快捷键粘贴多张切片与高清多页 PDF。"
+    />
     <style>
       :root {
         color-scheme: light dark;
-        --bg: #fafafa;
-        --card: #ffffff;
+        --bg: #f8f9fb;
+        --hero-wash: #eef0ff;
+        --surface: #ffffff;
+        --surface-subtle: #f1f2f6;
         --border: #e4e4e7;
         --text: #18181b;
         --muted: #52525b;
         --accent: #4f46e5;
+        --accent-hover: #4338ca;
+        --accent-ink: #ffffff;
+        --link: #4f46e5;
+        --shadow-stage: 0 1px 2px rgba(24, 24, 27, 0.05), 0 18px 44px -16px rgba(24, 24, 27, 0.14);
+        --container: 1040px;
+        --text-section: 1.375rem;
+        --text-body: 1rem;
+        --text-sm: 0.875rem;
       }
       @media (prefers-color-scheme: dark) {
         :root {
           --bg: #09090b;
-          --card: #18181b;
+          --hero-wash: #141528;
+          --surface: #111115;
+          --surface-subtle: #18181e;
           --border: #27272a;
           --text: #fafafa;
           --muted: #a1a1aa;
-          --accent: #818cf8;
+          --link: #818cf8;
+          --shadow-stage: 0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 56px -18px rgba(0, 0, 0, 0.72);
         }
       }
       * {
@@ -33,130 +50,332 @@
         color: var(--text);
         font-family:
           -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Roboto, sans-serif;
+        font-size: var(--text-body);
         line-height: 1.65;
-      }
-      main {
-        max-width: 780px;
-        margin: 0 auto;
-        padding: 48px 20px 72px;
-      }
-      .badge {
-        display: inline-block;
-        padding: 4px 10px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--accent);
-        border: 1px solid var(--border);
-        background: var(--card);
-      }
-      h1 {
-        margin: 14px 0 12px;
-        font-size: 32px;
-        line-height: 1.2;
-      }
-      .lead {
-        margin: 0 0 28px;
-        font-size: 16px;
-        color: var(--muted);
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 14px;
-        margin: 28px 0;
-      }
-      .card {
-        padding: 18px;
-        border-radius: 12px;
-        border: 1px solid var(--border);
-        background: var(--card);
-      }
-      .card h2 {
-        margin: 0 0 6px;
-        font-size: 16px;
-      }
-      .card p {
-        margin: 0;
-        font-size: 14px;
-        color: var(--muted);
-      }
-      footer {
-        margin-top: 40px;
-        padding-top: 20px;
-        border-top: 1px solid var(--border);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
-        font-size: 14px;
-        color: var(--muted);
+        font-variant-numeric: tabular-nums;
       }
       a {
-        color: var(--accent);
+        color: var(--link);
         text-decoration: none;
+        transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1);
       }
-      a:hover {
-        text-decoration: underline;
+      a:focus-visible {
+        outline: 2px solid var(--link);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+      .hero-band {
+        background: radial-gradient(90% 62% at 50% 0%, var(--hero-wash) 0%, var(--bg) 74%);
+      }
+      .container {
+        max-width: var(--container);
+        margin: 0 auto;
+        padding-inline: 24px;
+      }
+      .site-header,
+      .footer-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+      }
+      .site-header {
+        min-height: 68px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--text);
+        font-size: 1.125rem;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        white-space: nowrap;
+      }
+      .nav-links,
+      .footer-links {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 20px;
+      }
+      .nav-links a,
+      .footer-links a {
+        color: var(--muted);
+        font-size: var(--text-sm);
+        white-space: nowrap;
+      }
+      .nav-links a {
+        font-weight: 500;
+      }
+      .nav-links a:hover,
+      .footer-links a:hover {
+        color: var(--text);
+      }
+      .hero {
+        padding: 28px 0 56px;
+        text-align: center;
+      }
+      .hero h1 {
+        margin: 0;
+        font-size: clamp(2.5rem, 6vw, 4rem);
+        font-weight: 700;
+        line-height: 1.1;
+        letter-spacing: -0.035em;
+        text-wrap: balance;
+      }
+      .hero-lead {
+        margin: 18px auto 0;
+        max-width: 58ch;
+        line-height: 1.7;
+        color: var(--muted);
+        text-wrap: pretty;
+      }
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 24px;
+        min-height: 46px;
+        padding: 0 24px;
+        border-radius: 10px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(24, 24, 27, 0.14);
+        transition:
+          background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .btn-primary:hover {
+        background: var(--accent-hover);
+        transform: translateY(-1px);
+        box-shadow: 0 8px 20px -8px rgba(79, 70, 229, 0.55);
+      }
+      .btn-primary:active {
+        transform: translateY(0);
+      }
+      .showcase {
+        margin: 36px 0 0;
+        padding: 8px;
+        border-radius: 18px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        box-shadow: var(--shadow-stage);
+      }
+      .showcase img {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 10;
+        border-radius: 11px;
+        border: 1px solid var(--border);
+        background: var(--surface-subtle);
+      }
+      .features-section {
+        padding: 36px 0 76px;
+      }
+      .features-section h2 {
+        margin: 0 0 24px;
+        font-size: var(--text-section);
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.3;
+      }
+      .feature-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        border-top: 1px solid var(--border);
+      }
+      .feature-item {
+        padding: 28px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .feature-item:nth-child(odd) {
+        padding-right: 36px;
+        border-right: 1px solid var(--border);
+      }
+      .feature-item:nth-child(even) {
+        padding-left: 36px;
+      }
+      .feature-item h3 {
+        margin: 0 0 8px;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      .feature-item p {
+        margin: 0;
+        max-width: 52ch;
+        line-height: 1.7;
+        color: var(--muted);
+      }
+      .site-footer {
+        border-top: 1px solid var(--border);
+        padding: 28px 0 40px;
+        font-size: var(--text-sm);
+        color: var(--muted);
+      }
+      @media (max-width: 720px) {
+        .container {
+          padding-inline: 18px;
+        }
+        .hero {
+          padding: 24px 0 44px;
+          text-align: left;
+        }
+        .hero-lead {
+          margin-inline: 0;
+        }
+        .showcase {
+          margin-top: 28px;
+          padding: 6px;
+          border-radius: 14px;
+        }
+        .showcase img {
+          border-radius: 9px;
+        }
+        .features-section {
+          padding: 24px 0 56px;
+        }
+        .feature-list {
+          grid-template-columns: 1fr;
+        }
+        .feature-item {
+          padding: 22px 0;
+        }
+        .feature-item:nth-child(odd),
+        .feature-item:nth-child(even) {
+          padding-inline: 0;
+          border-right: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        a,
+        .btn-primary {
+          transition: none;
+        }
+        .btn-primary:hover,
+        .btn-primary:active {
+          transform: none;
+        }
       }
     </style>
   </head>
   <body>
+    <div class="hero-band">
+      <header class="container site-header">
+        <a class="brand" href="./index.html" aria-label="DOMParcel 主页">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#4F46E5" />
+            <rect x="9" y="6.5" width="14" height="19" rx="3" stroke="#FFF" stroke-width="2.5" />
+            <path
+              d="M6 16h20"
+              stroke="#34D399"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-dasharray="3.2 4.2"
+            />
+          </svg>
+          <span>DOMParcel</span>
+        </a>
+        <nav class="nav-links" aria-label="站点导航">
+          <a href="./privacy.html">隐私说明</a>
+          <a href="https://github.com/bosens-China/DOMParcel" target="_blank" rel="noreferrer"
+            >GitHub</a
+          >
+        </nav>
+      </header>
+      <section class="container hero" aria-labelledby="hero-title">
+        <h1 id="hero-title">网页长图切片，一键粘贴给 AI</h1>
+        <p class="hero-lead">
+          纯本地 Chrome 扩展。一次性生成完整长图，按 AI
+          清晰度上限自动切分，右键或按快捷键即可粘贴全部切片与高清多页 PDF。
+        </p>
+        <a
+          class="btn-primary"
+          href="https://github.com/bosens-China/DOMParcel/releases"
+          target="_blank"
+          rel="noreferrer"
+          >下载扩展</a
+        >
+        <figure class="showcase">
+          <img
+            src="./assets/workbench-slicing.png"
+            width="1280"
+            height="800"
+            alt="DOMParcel 长图工作台界面：左侧预览网页长图与首尾裁剪、切割线，右侧切换 1568 px、2048 px、3072 px 清晰度上限与导出参数"
+          />
+        </figure>
+      </section>
+    </div>
     <main>
-      <span class="badge">Chrome 扩展 · 100% 本地运行</span>
-      <h1>DOMParcel</h1>
-      <p class="lead">
-        专为多模态 AI（ChatGPT、Google AI Studio、Gemini、Claude）打造的网页长图工具。直接从已渲染
-        HTML 一次性生成完整长图，按 AI
-        清晰度上限自动切片并支持手动微调；右键或按快捷键即可一键粘贴多张高清切片或高清多页 PDF
-        到输入框，也可导出高清多页 PDF、自定义单页长 PDF 与 ZIP。
-      </p>
-
-      <div class="grid">
-        <div class="card">
-          <h2>HTML 直出完整长图</h2>
-          <p>
-            手动滑完页面后点击扩展图标，即可从已渲染 HTML
-            直接生成完整长图；不滚屏、无调试提示条，自动内联跨域图片。
-          </p>
-        </div>
-        <div class="card">
-          <h2>AI 清晰度自动切片</h2>
-          <p>
-            默认按 1568px 保守清晰度上限等比切分，防止超长图被 AI
-            压糊；支持自由拖拽切割线、裁首尾与跳过冗余段落。
-          </p>
-        </div>
-        <div class="card">
-          <h2>右键与快捷键一键粘贴</h2>
-          <p>
-            突破浏览器剪贴板单图限制：在 ChatGPT、Google AI Studio 等 AI
-            对话页按快捷键即可一键粘贴最近长图的全部切片或高清多页 PDF；右键输入框还可选最近 5
-            条历史长图，工作台调过的切割线也会自动同步。
-          </p>
-        </div>
-        <div class="card">
-          <h2>多页 PDF 与 ZIP 打包</h2>
-          <p>
-            切割线一次调好，直接复用于高清多页 PDF（单文件发给 AI）、自定义单页 PDF 与全部切片 ZIP
-            下载；完整长图与单张切片均支持一键复制到剪贴板。
-          </p>
-        </div>
-        <div class="card">
-          <h2>完全本地 · 7 天自动清理</h2>
-          <p>
-            所有截图、切片与 PDF 均在浏览器本地完成，零服务端上传；本地缓存截图超过 7
-            天自动清理，不占空间。
-          </p>
+      <section class="container features-section" aria-labelledby="features-title">
+        <h2 id="features-title">核心能力</h2>
+        <ul class="feature-list">
+          <li class="feature-item">
+            <h3>直接生成完整长图</h3>
+            <p>
+              滑完网页确认图片加载后，点击扩展图标或按快捷键即可生成完整长图。无需反复滚屏，没有调试提示条，自动处理跨域图片与字体。
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>按 AI 清晰度自动切片</h3>
+            <p>
+              默认按 1568 px 上限等比切分，也提供 2048 px、3072 px
+              与自定义像素上限，防止超长图在对话框里被压糊，支持自由拖拽切割线、裁剪首尾与跳过冗余段落。
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>右键与快捷键一键粘贴</h3>
+            <p>
+              突破剪贴板单图限制。在 ChatGPT、Google AI Studio、Gemini、Claude
+              等对话页按快捷键即可粘贴全部切片或高清多页 PDF，右键输入框还能切换最近 5 条历史长图。
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>多页 PDF、ZIP 与单张复制</h3>
+            <p>
+              切割线一次调好，直接导出高清多页 PDF、单页长图 PDF 与全部切片 ZIP
+              压缩包；完整长图与单张切片均支持一键复制到剪贴板。
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>切片方案自动记住</h3>
+            <p>
+              每张长图的首尾裁剪、切割线位置与跳过状态都会自动保存在本地，在工作台微调后，右键与快捷键粘贴会自动同步最新方案。
+            </p>
+          </li>
+          <li class="feature-item">
+            <h3>纯本地运行与 7 天自动清理</h3>
+            <p>
+              所有长图、切片与 PDF 均在本地浏览器生成，不经过任何服务器。本地长图缓存超过 7
+              天自动清理，不占用多余空间。
+            </p>
+          </li>
+        </ul>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>DOMParcel · MIT License © 2026 yliu</span>
+        <div class="footer-links">
+          <a
+            href="https://github.com/bosens-China/DOMParcel/releases"
+            target="_blank"
+            rel="noreferrer"
+            >下载扩展</a
+          >
+          <a href="https://github.com/bosens-China/DOMParcel" target="_blank" rel="noreferrer"
+            >GitHub 仓库</a
+          >
+          <a href="./privacy.html">隐私政策</a>
         </div>
       </div>
-
-      <footer>
-        <a href="https://github.com/bosens-China/DOMParcel" target="_blank" rel="noreferrer"
-          >GitHub 仓库</a
-        >
-        <a href="./privacy.html">隐私政策 / Privacy Policy</a>
-        <span>MIT License © 2026 yliu</span>
-      </footer>
-    </main>
+    </footer>
   </body>
 </html>

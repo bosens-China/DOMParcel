@@ -4,163 +4,358 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DOMParcel 隐私政策 / Privacy Policy</title>
+    <meta
+      name="description"
+      content="DOMParcel Chrome 扩展隐私政策：纯本地运行、不上传任何数据、7 天本地长图缓存自动清理与权限用途说明。"
+    />
     <style>
       :root {
         color-scheme: light dark;
-        --bg: #fafafa;
-        --card: #ffffff;
+        --bg: #f8f9fb;
+        --surface-subtle: #f1f2f6;
         --border: #e4e4e7;
         --text: #18181b;
         --muted: #52525b;
-        --accent: #4f46e5;
+        --link: #4f46e5;
+        --container: 1040px;
+        --prose: 760px;
+        --text-section: 1.375rem;
+        --text-body: 1rem;
+        --text-sm: 0.875rem;
       }
       @media (prefers-color-scheme: dark) {
         :root {
           --bg: #09090b;
-          --card: #18181b;
+          --surface-subtle: #18181e;
           --border: #27272a;
           --text: #fafafa;
           --muted: #a1a1aa;
-          --accent: #818cf8;
+          --link: #818cf8;
         }
+      }
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
         background: var(--bg);
         color: var(--text);
         font-family:
-          -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Roboto, sans-serif;
+          -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', Roboto,
+          sans-serif;
+        font-size: var(--text-body);
         line-height: 1.7;
+        font-variant-numeric: tabular-nums;
+      }
+      a {
+        color: var(--link);
+        text-decoration: none;
+        transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--link);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+      .container {
+        width: 100%;
+        max-width: var(--container);
+        margin: 0 auto;
+        padding-inline: 24px;
+      }
+      .site-header {
+        border-bottom: 1px solid var(--border);
+      }
+      .header-inner,
+      .footer-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 24px;
+      }
+      .header-inner {
+        height: 68px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--text);
+        font-size: 1.125rem;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        white-space: nowrap;
+      }
+      .brand:hover {
+        text-decoration: none;
+      }
+      .brand-mark {
+        width: 26px;
+        height: 26px;
+        flex-shrink: 0;
+        display: block;
+      }
+      .nav-links,
+      .footer-links {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 20px;
+      }
+      .nav-links a,
+      .footer-links a {
+        color: var(--muted);
+        font-size: var(--text-sm);
+        white-space: nowrap;
+      }
+      .nav-links a {
+        font-weight: 500;
+      }
+      .nav-links a:hover,
+      .footer-links a:hover {
+        color: var(--text);
+        text-decoration: none;
       }
       main {
-        max-width: 760px;
+        width: 100%;
+        max-width: var(--prose);
         margin: 0 auto;
-        padding: 40px 20px 72px;
+        padding: 40px 24px 72px;
       }
       h1 {
-        font-size: 26px;
-        margin-bottom: 6px;
+        margin: 0 0 8px;
+        font-size: clamp(1.75rem, 3.5vw, 2.25rem);
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: -0.03em;
+      }
+      .updated-at {
+        margin: 0 0 32px;
+        font-size: var(--text-sm);
+        color: var(--muted);
       }
       h2 {
-        font-size: 18px;
-        margin-top: 28px;
+        margin: 32px 0 12px;
+        font-size: var(--text-section);
+        font-weight: 600;
+        line-height: 1.35;
+        letter-spacing: -0.02em;
       }
       p,
       li {
         color: var(--muted);
-        font-size: 14px;
+        font-size: var(--text-body);
+        line-height: 1.75;
+      }
+      p {
+        margin: 0 0 14px;
+      }
+      ul {
+        margin: 0 0 16px;
+        padding-left: 22px;
+      }
+      li {
+        margin-bottom: 10px;
+      }
+      strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+      code {
+        padding: 2px 6px;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+        background: var(--surface-subtle);
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: var(--text-sm);
+        overflow-wrap: anywhere;
       }
       hr {
         border: 0;
         border-top: 1px solid var(--border);
-        margin: 36px 0;
+        margin: 48px 0;
       }
-      a {
-        color: var(--accent);
-        text-decoration: none;
+      .site-footer {
+        border-top: 1px solid var(--border);
+        padding: 28px 0 40px;
+        font-size: var(--text-sm);
+        color: var(--muted);
+      }
+      .footer-inner {
+        flex-wrap: wrap;
+      }
+      @media (max-width: 720px) {
+        .container,
+        main {
+          padding-inline: 18px;
+        }
+        main {
+          padding-top: 28px;
+          padding-bottom: 56px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        a {
+          transition: none;
+        }
       }
     </style>
   </head>
   <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./index.html" aria-label="返回 DOMParcel 主页">
+          <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#4F46E5" />
+            <rect x="9" y="6.5" width="14" height="19" rx="3" stroke="#FFF" stroke-width="2.5" />
+            <line
+              x1="6"
+              y1="16"
+              x2="26"
+              y2="16"
+              stroke="#34D399"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-dasharray="3.2 4.2"
+            />
+          </svg>
+          <span>DOMParcel</span>
+        </a>
+        <nav class="nav-links" aria-label="站点导航">
+          <a href="./index.html">主页</a>
+          <a href="https://github.com/bosens-China/DOMParcel" target="_blank" rel="noreferrer"
+            >GitHub</a
+          >
+        </nav>
+      </div>
+    </header>
+
     <main>
-      <p><a href="./index.html">← 返回 DOMParcel 主页</a></p>
-      <h1>DOMParcel 隐私政策</h1>
-      <p>最后更新日期：2026-12-16</p>
+      <article lang="zh-CN">
+        <h1>DOMParcel 隐私政策</h1>
+        <p class="updated-at">最后更新日期：2026-12-30</p>
 
-      <h2>1. 数据收集与传输</h2>
-      <p>
-        DOMParcel 是一款 <strong>100% 本地运行</strong>的 Chrome
-        扩展程序。我们<strong>不收集、不存储、不出售，也不会向任何远程服务器或第三方上传</strong>你的浏览记录、网页内容、截图图像、剪贴板数据或个人身份信息。
-      </p>
+        <h2>1. 数据收集与传输</h2>
+        <p>
+          DOMParcel 是一款<strong>仅在浏览器本地运行</strong>的 Chrome
+          扩展。我们<strong>不收集、不存储、不出售，也不会向任何远程服务器或第三方上传</strong>你的浏览记录、网页内容、长图图像、剪贴板数据或个人身份信息。
+        </p>
 
-      <h2>2. 本地数据存储与自动清理</h2>
-      <ul>
-        <li>
-          <strong>本地截图缓存</strong>：你主动生成的网页长图仅保存在当前浏览器的扩展本地 IndexedDB
-          中，用于工作台预览、切片与导出；超过 <strong>7 天</strong>的本地记录会自动删除。
-        </li>
-        <li>
-          <strong>本地偏好与切片微调</strong>：切片尺寸预设、图片格式、PDF
-          页面参数以及各截图的切割线微调方案保存在浏览器本地
-          <code>chrome.storage.local</code> 中，不会同步或上传至外部服务器。
-        </li>
-      </ul>
+        <h2>2. 本地数据存储与自动清理</h2>
+        <ul>
+          <li>
+            <strong>本地长图缓存</strong>：你主动生成的网页长图仅保存在当前浏览器的扩展本地
+            IndexedDB 中，用于工作台预览、切片与导出；超过
+            <strong>7 天</strong>的本地记录会自动删除。
+          </li>
+          <li>
+            <strong>本地偏好与切片微调</strong>：切片尺寸预设、图片格式、PDF
+            页面参数以及每张长图的切割线微调方案保存在浏览器本地
+            <code>chrome.storage.local</code> 中，不会同步或上传至外部服务器。
+          </li>
+        </ul>
 
-      <h2>3. 权限用途说明</h2>
-      <ul>
-        <li>
-          <code>activeTab</code> /
-          <code>scripting</code
-          >：仅在你主动点击扩展图标、右键菜单或按下快捷键时，在当前活动标签页读取已渲染的 HTML
-          生成长图，或将你选定的本地长图切片或高清多页 PDF 粘贴到当前网页或 AI 对话输入框。
-        </li>
-        <li>
-          <code>contextMenus</code
-          >：用于在网页右键菜单中提供「生成当前网页长图」「粘贴最近切片」「粘贴最近
-          PDF」「粘贴历史长图切片」与「粘贴历史长图 PDF」快捷入口。
-        </li>
-        <li>
-          <code>host_permissions (&lt;all_urls&gt;)</code
-          >：仅在生成截图期间，用于将当前网页引用的跨域图片或字体资源本地内联到长图中，避免跨域图片显示为空白；不会在后台静默访问或采集任何网页。
-        </li>
-        <li>
-          <code>tabs</code> /
-          <code>storage</code
-          >：用于检查当前标签页地址是否支持截图或粘贴、打开或复用工作台与设置页，以及保存本地偏好、切片微调方案与
-          7 天截图缓存。
-        </li>
-      </ul>
+        <h2>3. 权限用途说明</h2>
+        <ul>
+          <li>
+            <code>activeTab</code> /
+            <code>scripting</code
+            >：仅在你主动点击扩展图标、右键菜单或按下快捷键时，用于读取当前活动标签页生成完整长图，或将你选定的本地长图切片或高清多页
+            PDF 粘贴到当前网页或 AI 对话输入框。
+          </li>
+          <li>
+            <code>contextMenus</code
+            >：用于在网页右键菜单中提供「生成当前网页长图」「粘贴最近切片」「粘贴最近
+            PDF」「粘贴历史长图切片」与「粘贴历史长图 PDF」快捷入口。
+          </li>
+          <li>
+            <code>host_permissions (&lt;all_urls&gt;)</code
+            >：仅在生成长图期间，用于将当前网页引用的跨域图片或字体资源加载到长图中，避免跨域图片显示为空白；不会在后台静默访问或采集任何网页。
+          </li>
+          <li>
+            <code>tabs</code> /
+            <code>storage</code
+            >：用于检查当前标签页地址是否支持生成长图或粘贴、打开或复用工作台与设置页，以及保存本地偏好、切片微调方案与
+            7 天长图缓存。
+          </li>
+        </ul>
+      </article>
 
       <hr />
 
-      <h1>DOMParcel Privacy Policy (English)</h1>
-      <p>Last Updated: December 16, 2026</p>
+      <article lang="en">
+        <h1>DOMParcel Privacy Policy</h1>
+        <p class="updated-at">Last Updated: December 30, 2026</p>
 
-      <h2>1. Zero Data Collection</h2>
-      <p>
-        DOMParcel runs <strong>100% locally inside your browser</strong>. We do
-        <strong>not</strong> collect, transmit, store remotely, or share any browsing history, page
-        content, screenshots, clipboard data, analytics, or personally identifiable information with
-        any server or third party.
-      </p>
+        <h2>1. Zero Data Collection</h2>
+        <p>
+          DOMParcel runs <strong>strictly locally inside your browser</strong>. We do
+          <strong>not</strong> collect, transmit, store remotely, or share any browsing history,
+          page content, captured images, clipboard data, analytics, or personally identifiable
+          information with any server or third party.
+        </p>
 
-      <h2>2. Local Storage &amp; 7-Day Automatic Retention</h2>
-      <ul>
-        <li>
-          Captured screenshots are stored strictly inside your browser's local extension IndexedDB
-          for editing and export, and are automatically deleted after <strong>7 days</strong>.
-        </li>
-        <li>
-          User preferences (slice size preset, image format, PDF page dimensions) and per-capture
-          slice edit plans are stored locally via <code>chrome.storage.local</code>.
-        </li>
-      </ul>
+        <h2>2. Local Storage &amp; 7-Day Automatic Retention</h2>
+        <ul>
+          <li>
+            Captured full-page images are stored strictly inside your browser's local extension
+            IndexedDB for editing and export, and are automatically deleted after
+            <strong>7 days</strong>.
+          </li>
+          <li>
+            User preferences (slice size preset, image format, PDF page dimensions) and per-capture
+            slice edit plans are stored locally via <code>chrome.storage.local</code>.
+          </li>
+        </ul>
 
-      <h2>3. Permission Justification</h2>
-      <ul>
-        <li>
-          <code>activeTab</code> &amp; <code>scripting</code>: Used only when you explicitly trigger
-          a capture or paste action (via the toolbar icon, shortcut, or context menu) to render the
-          current tab's live HTML into a full-page image or insert your local sliced images or
-          multi-page PDF into the active webpage or chat input box.
-        </li>
-        <li>
-          <code>contextMenus</code>: Used to provide right-click shortcuts for capturing the current
-          page and pasting recent or historical sliced screenshots or multi-page PDFs into an input
-          box.
-        </li>
-        <li>
-          <code>host_permissions (&lt;all_urls&gt;)</code>: Used solely during an active
-          user-initiated capture to inline cross-origin images and fonts referenced by the current
-          page so exported screenshots render completely without blank images. No background
-          tracking or remote data transmission occurs.
-        </li>
-        <li>
-          <code>tabs</code> &amp; <code>storage</code>: Used to verify whether the active tab URL is
-          supported, open or focus the local workbench and settings tabs, and persist local
-          preferences, per-capture slice plans, and the 7-day screenshot cache.
-        </li>
-      </ul>
+        <h2>3. Permission Justification</h2>
+        <ul>
+          <li>
+            <code>activeTab</code> &amp; <code>scripting</code>: Used only when you explicitly
+            trigger a capture or paste action (via the toolbar icon, shortcut, or context menu) to
+            capture the current tab into a full-page image or paste your local sliced images or
+            multi-page PDF into the active webpage or chat input box.
+          </li>
+          <li>
+            <code>contextMenus</code>: Used to provide right-click shortcuts for capturing the
+            current page and pasting recent or historical sliced images or multi-page PDFs into an
+            input box.
+          </li>
+          <li>
+            <code>host_permissions (&lt;all_urls&gt;)</code>: Used solely during an active
+            user-initiated capture to load cross-origin images and fonts referenced by the current
+            page into the captured image so exported pages render completely without blank images.
+            No background tracking or remote data transmission occurs.
+          </li>
+          <li>
+            <code>tabs</code> &amp; <code>storage</code>: Used to verify whether the active tab URL
+            is supported, open or focus the local workbench and settings tabs, and persist local
+            preferences, per-capture slice plans, and the 7-day local image cache.
+          </li>
+        </ul>
+      </article>
     </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>DOMParcel · MIT License © 2026 yliu</span>
+        <div class="footer-links">
+          <a href="./index.html">返回主页</a>
+          <a
+            href="https://github.com/bosens-China/DOMParcel/releases"
+            target="_blank"
+            rel="noreferrer"
+            >下载扩展</a
+          >
+          <a href="https://github.com/bosens-China/DOMParcel" target="_blank" rel="noreferrer"
+            >GitHub 仓库</a
+          >
+        </div>
+      </div>
+    </footer>
   </body>
 </html>
