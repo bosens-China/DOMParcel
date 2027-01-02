@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.8](https://github.com/bosens-China/DOMParcel/compare/v0.1.7...v0.1.8) (2027-01-02)
+
+
+### Features
+
+* **core:** 支持多标签页并发批量生成、动态历史右键菜单与批次合并 PDF ([702e9cd](https://github.com/bosens-China/DOMParcel/commit/702e9cdb54def06cc902609f3fd79852825de789))
+* **popup:** 支持多标签页勾选批量生成与历史记录滚动加载 ([38dbc2e](https://github.com/bosens-China/DOMParcel/commit/38dbc2e23331d8de62ffac78385e860c1bcd6ea9))
+* **workbench:** 新增单工作台左侧列表管理、批量同步裁剪与历史批次合并 PDF ([17b09d6](https://github.com/bosens-China/DOMParcel/commit/17b09d679f6623e14afdbb84486b97e9b63b8682))
+
 ## [0.1.7](https://github.com/bosens-China/DOMParcel/compare/v0.1.6...v0.1.7) (2026-12-30)
 
 
