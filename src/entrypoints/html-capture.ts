@@ -1,4 +1,5 @@
 import { snapdom } from '@zumer/snapdom';
+import { createCaptureImageOptions } from '@/lib/capture-images';
 import { uploadTilesToBackground, type EncodedCaptureTile } from '@/lib/capture-upload-client';
 import { installExtensionFetchProxy } from '@/lib/extension-fetch-proxy';
 import { resolveCaptureScale } from '@/lib/html-capture-utils';
@@ -85,7 +86,7 @@ function summarizeCaptureWarnings(
     } else if (item.code === 'iframe-cross-origin') {
       messages.add('页面包含受安全限制的跨域内嵌框架（iframe），相关区域可能无法完整显示。');
     } else if (item.code === 'image-fallback' || item.code === 'canvas-tainted') {
-      messages.add('个别外站图片因防盗链或网络受限无法加载，可能显示异常。');
+      messages.add('部分图像未能完整截取，长图中可能出现空白或占位图。');
     }
   }
   return [...messages];
@@ -122,6 +123,7 @@ async function runHtmlLongScreenshot(): Promise<string> {
 
   try {
     const capture = await snapdom(docEl, {
+      ...createCaptureImageOptions(),
       scale,
       dpr: 1,
       backgroundColor,
