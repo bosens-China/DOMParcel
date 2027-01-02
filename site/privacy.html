@@ -237,7 +237,7 @@
     <main>
       <article lang="zh-CN">
         <h1>DOMParcel 隐私政策</h1>
-        <p class="updated-at">最后更新日期：2026-12-30</p>
+        <p class="updated-at">最后更新日期：2027-01-02</p>
 
         <h2>1. 数据收集与传输</h2>
         <p>
@@ -253,9 +253,10 @@
             <strong>7 天</strong>的本地记录会自动删除。
           </li>
           <li>
-            <strong>本地偏好与切片微调</strong>：切片尺寸预设、图片格式、PDF
-            页面参数以及每张长图的切割线微调方案保存在浏览器本地
-            <code>chrome.storage.local</code> 中，不会同步或上传至外部服务器。
+            <strong>本地偏好、切片微调与批次状态</strong>：切片尺寸预设、图片格式、PDF
+            页面参数、每张长图的切割线微调方案、批量生成任务进度以及已选右键合并 PDF
+            批次保存在浏览器本地 <code>chrome.storage.local</code>
+            中，不会同步或上传至外部服务器。
           </li>
         </ul>
 
@@ -264,22 +265,23 @@
           <li>
             <code>activeTab</code> /
             <code>scripting</code
-            >：仅在你主动点击扩展图标、右键菜单或按下快捷键时，用于读取当前活动标签页生成完整长图，或将你选定的本地长图切片或高清多页
-            PDF 粘贴到当前网页或 AI 对话输入框。
+            >：仅在你主动点击扩展图标、右键菜单或按下快捷键时，用于读取当前活动标签页（或你在弹窗中勾选的当前窗口多个网页）生成完整长图，或将你选定的本地长图切片、高清多页
+            PDF 与批次合并 PDF 粘贴到当前网页或 AI 对话输入框。
           </li>
           <li>
             <code>contextMenus</code
             >：用于在网页右键菜单中提供「生成当前网页长图」「粘贴最近切片」「粘贴最近
-            PDF」「粘贴历史长图切片」与「粘贴历史长图 PDF」快捷入口。
+            PDF」「粘贴最近批次合并 PDF」（或「粘贴已选批次合并 PDF」）「粘贴历史切片」与「粘贴历史
+            PDF」快捷入口。
           </li>
           <li>
             <code>host_permissions (&lt;all_urls&gt;)</code
-            >：仅在生成长图期间，用于将当前网页引用的跨域图片或字体资源加载到长图中，避免跨域图片显示为空白；不会在后台静默访问或采集任何网页。
+            >：仅在生成长图期间，用于将目标网页引用的跨域图片或字体资源加载到长图中，避免跨域图片显示为空白；不会在后台静默访问或采集任何网页。
           </li>
           <li>
             <code>tabs</code> /
             <code>storage</code
-            >：用于检查当前标签页地址是否支持生成长图或粘贴、打开或复用工作台与设置页，以及保存本地偏好、切片微调方案与
+            >：用于列出当前窗口支持生成长图的标签页、检查标签页地址是否支持生成长图或粘贴、打开或复用工作台与设置页，以及保存本地偏好、切片微调方案、批量任务进度状态与
             7 天长图缓存。
           </li>
         </ul>
@@ -289,7 +291,7 @@
 
       <article lang="en">
         <h1>DOMParcel Privacy Policy</h1>
-        <p class="updated-at">Last Updated: December 30, 2026</p>
+        <p class="updated-at">Last Updated: January 2, 2027</p>
 
         <h2>1. Zero Data Collection</h2>
         <p>
@@ -307,8 +309,9 @@
             <strong>7 days</strong>.
           </li>
           <li>
-            User preferences (slice size preset, image format, PDF page dimensions) and per-capture
-            slice edit plans are stored locally via <code>chrome.storage.local</code>.
+            User preferences (slice size preset, image format, PDF page dimensions), per-capture
+            slice edit plans, local progress state for user-initiated batch captures, and the pinned
+            merged-PDF batch selection are stored locally via <code>chrome.storage.local</code>.
           </li>
         </ul>
 
@@ -317,24 +320,27 @@
           <li>
             <code>activeTab</code> &amp; <code>scripting</code>: Used only when you explicitly
             trigger a capture or paste action (via the toolbar icon, shortcut, or context menu) to
-            capture the current tab into a full-page image or paste your local sliced images or
-            multi-page PDF into the active webpage or chat input box.
+            capture the active tab—or the tabs you select in the current window for batch
+            capture—into full-page images, or to paste your local sliced images, multi-page PDF, or
+            latest/pinned batch merged PDF into the active webpage or chat input box.
           </li>
           <li>
             <code>contextMenus</code>: Used to provide right-click shortcuts for capturing the
-            current page and pasting recent or historical sliced images or multi-page PDFs into an
-            input box.
+            current page and pasting recent or historical sliced images, multi-page PDFs, and the
+            latest or pinned batch merged PDF into an input box.
           </li>
           <li>
             <code>host_permissions (&lt;all_urls&gt;)</code>: Used solely during an active
-            user-initiated capture to load cross-origin images and fonts referenced by the current
+            user-initiated capture to load cross-origin images and fonts referenced by the target
             page into the captured image so exported pages render completely without blank images.
             No background tracking or remote data transmission occurs.
           </li>
           <li>
-            <code>tabs</code> &amp; <code>storage</code>: Used to verify whether the active tab URL
-            is supported, open or focus the local workbench and settings tabs, and persist local
-            preferences, per-capture slice plans, and the 7-day local image cache.
+            <code>tabs</code> &amp; <code>storage</code>: Used to list capturable tabs in the
+            current window for user-initiated batch capture, verify whether a tab URL is supported,
+            open or reuse the local workbench and settings tabs, and persist local preferences,
+            per-capture slice plans, local batch task progress state, and the 7-day local image
+            cache.
           </li>
         </ul>
       </article>
