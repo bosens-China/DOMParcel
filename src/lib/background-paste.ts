@@ -28,18 +28,23 @@ type ActivePasteMode = PastePayloadMode | 'batch-pdf';
 
 let activePasteMode: ActivePasteMode | null = null;
 
-export function formatSingleSlicesPasteToast(title: string, sliceCount: number): string {
-  const shortTitle = formatShortCaptureTitle(title, 16);
-  return `已粘贴「${shortTitle}」${sliceCount} 张切片`;
+// 页面接管事件或设置文件输入框后，扩展无法确认网站是否接受文件或完成上传。
+function pasteAttempt(subject: string) {
+  return { text: `已尝试粘贴${subject}，请在网页上确认结果。`, tone: 'info' } as const;
 }
 
-export function formatSinglePdfPasteToast(title: string, pageCount: number): string {
+export function formatSingleSlicesPasteToast(title: string, sliceCount: number) {
   const shortTitle = formatShortCaptureTitle(title, 16);
-  return `已粘贴「${shortTitle}」PDF（${pageCount} 页）`;
+  return pasteAttempt(`「${shortTitle}」的 ${sliceCount} 张切片`);
 }
 
-export function formatBatchMergedPdfPasteToast(captureCount: number, pageCount: number): string {
-  return `已粘贴合并 PDF（${captureCount} 个网页，共 ${pageCount} 页）`;
+export function formatSinglePdfPasteToast(title: string, pageCount: number) {
+  const shortTitle = formatShortCaptureTitle(title, 16);
+  return pasteAttempt(`「${shortTitle}」的 PDF（${pageCount} 页）`);
+}
+
+export function formatBatchMergedPdfPasteToast(captureCount: number, pageCount: number) {
+  return pasteAttempt(`合并 PDF（${captureCount} 个网页，共 ${pageCount} 页）`);
 }
 
 async function ensurePasteTargetReady(tabId: number): Promise<void> {
@@ -247,11 +252,11 @@ export async function pasteCaptureToTab(
       return;
     }
 
-    const successText =
+    const toast =
       mode === 'pdf'
         ? formatSinglePdfPasteToast(bundle.captureTitle, bundle.sliceCount)
         : formatSingleSlicesPasteToast(bundle.captureTitle, bundle.files.length);
-    await notifyTabToast(tabId, successText, 'success', 3200);
+    await notifyTabToast(tabId, toast.text, toast.tone);
   } catch (error) {
     await notifyTabToast(tabId, formatPasteError(error, mode), 'error', 4200);
   } finally {
@@ -319,12 +324,8 @@ export async function pasteBatchMergedPdfToTab(
       return;
     }
 
-    await notifyTabToast(
-      tabId,
-      formatBatchMergedPdfPasteToast(merged.captureCount, merged.pageCount),
-      'success',
-      3200,
-    );
+    const toast = formatBatchMergedPdfPasteToast(merged.captureCount, merged.pageCount);
+    await notifyTabToast(tabId, toast.text, toast.tone);
   } catch (error) {
     await notifyTabToast(tabId, formatPasteError(error, 'batch-pdf'), 'error', 4200);
   } finally {

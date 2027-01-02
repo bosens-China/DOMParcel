@@ -212,14 +212,18 @@ describe('context-menus helpers', () => {
   });
 });
 
-describe('title-aware paste toast copy', () => {
-  it('formats single slices, single PDF, and merged batch PDF toasts cleanly without escaping &', () => {
-    expect(formatSingleSlicesPasteToast('Q&A  商品详情页', 4)).toBe(
-      '已粘贴「Q&A 商品详情页」4 张切片',
-    );
-    expect(formatSinglePdfPasteToast('这是一段非常长的技术文章标题超过十六个字符啦', 6)).toBe(
-      '已粘贴「这是一段非常长的技术文章标题超过…」PDF（6 页）',
-    );
-    expect(formatBatchMergedPdfPasteToast(5, 14)).toBe('已粘贴合并 PDF（5 个网页，共 14 页）');
+describe('paste feedback', () => {
+  it.each([
+    [formatSingleSlicesPasteToast('Q&A  商品详情页', 4), '「Q&A 商品详情页」的 4 张切片'],
+    [
+      formatSinglePdfPasteToast('这是一段非常长的技术文章标题超过十六个字符啦', 6),
+      '「这是一段非常长的技术文章标题超过…」的 PDF（6 页）',
+    ],
+    [formatBatchMergedPdfPasteToast(5, 14), '合并 PDF（5 个网页，共 14 页）'],
+  ])('reports an attempt without claiming website acceptance for %s', (toast, subject) => {
+    expect(toast).toEqual({
+      tone: 'info',
+      text: `已尝试粘贴${subject}，请在网页上确认结果。`,
+    });
   });
 });
