@@ -71,6 +71,7 @@ export function NumericInput({
         if (event.key === 'Enter') {
           event.currentTarget.blur();
         } else if (event.key === 'Escape') {
+          event.preventDefault();
           setEditing(false);
           setDraft(String(value));
           event.currentTarget.blur();

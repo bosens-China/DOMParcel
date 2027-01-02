@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import type { WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
+import { useWorkbenchSlicePlanSync } from '@/hooks/useWorkbenchSlicePlanSync';
 import { clampPdfMarginPt, clampPdfPageWidthPt } from '@/lib/pdf-export';
 import {
   buildSliceSegments,
@@ -12,8 +13,13 @@ import {
   remapDisabledIndexes,
   resolveMaxEdge,
 } from '@/lib/slicing';
-import { PREFERENCES_STORAGE_KEY, savePreferences, saveSlicePlan } from '@/lib/storage';
-import type { ImageExportFormat, SlicePresetId, UserPreferences } from '@/lib/types';
+import { PREFERENCES_STORAGE_KEY, savePreferences } from '@/lib/storage';
+import type {
+  CaptureSlicePlan,
+  ImageExportFormat,
+  SlicePresetId,
+  UserPreferences,
+} from '@/lib/types';
 
 interface GlobalDefaultsSnapshot {
   defaultPreset: SlicePresetId;
@@ -23,7 +29,11 @@ interface GlobalDefaultsSnapshot {
   pdfMarginPt: number;
 }
 
-export function useWorkbenchState(data: WorkbenchLoadedData) {
+export interface UseWorkbenchStateOptions {
+  onPlanSaved?: (captureId: string) => void;
+}
+
+export function useWorkbenchState(data: WorkbenchLoadedData, options?: UseWorkbenchStateOptions) {
   const { capture, preferences, savedPlan } = data;
   const matchedPlan = savedPlan && savedPlan.captureId === capture.id ? savedPlan : undefined;
 
@@ -105,37 +115,40 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     return () => browser.storage.onChanged.removeListener(onStorageChange);
   }, []);
 
-  useEffect(() => {
-    if (!hasUserEditedPlan) return;
-    const timer = window.setTimeout(() => {
-      void saveSlicePlan({
-        captureId: capture.id,
-        preset,
-        customMaxEdge,
-        cropTop,
-        cropBottom,
-        cutPoints,
-        disabledIndexes: [...disabledIndexes],
-        imageFormat,
-        pdfPageWidthPt,
-        pdfMarginPt,
-        updatedAt: Date.now(),
-      }).catch(() => undefined);
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [
+  const currentPlan = useMemo<CaptureSlicePlan>(
+    () => ({
+      captureId: capture.id,
+      preset,
+      customMaxEdge,
+      cropTop,
+      cropBottom,
+      cutPoints,
+      disabledIndexes: [...disabledIndexes],
+      imageFormat,
+      pdfPageWidthPt,
+      pdfMarginPt,
+      updatedAt: 0,
+    }),
+    [
+      capture.id,
+      preset,
+      customMaxEdge,
+      cropTop,
+      cropBottom,
+      cutPoints,
+      disabledIndexes,
+      imageFormat,
+      pdfPageWidthPt,
+      pdfMarginPt,
+    ],
+  );
+
+  const { flushPendingPlan, discardPendingPlan } = useWorkbenchSlicePlanSync({
+    captureId: capture.id,
     hasUserEditedPlan,
-    capture.id,
-    preset,
-    customMaxEdge,
-    cropTop,
-    cropBottom,
-    cutPoints,
-    disabledIndexes,
-    imageFormat,
-    pdfPageWidthPt,
-    pdfMarginPt,
-  ]);
+    plan: currentPlan,
+    onPlanSaved: options?.onPlanSaved,
+  });
 
   const resolvedMaxEdge = resolveMaxEdge(preset, customMaxEdge);
 
@@ -284,6 +297,23 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     setPdfMarginPt(clampPdfMarginPt(marginPt, pdfMarginPt));
   }
 
+  function syncFromSavedPlan(plan: CaptureSlicePlan) {
+    if (plan.captureId !== capture.id) return;
+    discardPendingPlan();
+    const bounds = clampCropBounds(capture.pixelHeight, plan.cropTop, plan.cropBottom);
+    setHasUserEditedPlan(false);
+    setPreset(plan.preset);
+    setCustomMaxEdge(plan.customMaxEdge);
+    setImageFormat(plan.imageFormat);
+    setPdfPageWidthPt(clampPdfPageWidthPt(plan.pdfPageWidthPt ?? pdfPageWidthPt, pdfPageWidthPt));
+    setPdfMarginPt(clampPdfMarginPt(plan.pdfMarginPt ?? pdfMarginPt, pdfMarginPt));
+    setCropTop(bounds.cropTop);
+    setCropBottom(bounds.cropBottom);
+    setCutPoints(normalizeCutPoints(plan.cutPoints, bounds.cropTop, bounds.cropBottom));
+    setDisabledIndexes(new Set(plan.disabledIndexes));
+    setRevision((v) => v + 1);
+  }
+
   async function saveAsGlobalDefaults(): Promise<void> {
     try {
       const saved = await savePreferences({
@@ -334,5 +364,8 @@ export function useWorkbenchState(data: WorkbenchLoadedData) {
     changePdfPageWidth,
     changePdfMargin,
     saveAsGlobalDefaults,
+    flushPendingPlan,
+    discardPendingPlan,
+    syncFromSavedPlan,
   };
 }

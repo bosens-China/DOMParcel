@@ -6,6 +6,7 @@ import {
   FileDown,
   FileText,
   Image as ImageIcon,
+  Layers,
   Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -27,8 +28,10 @@ interface ExportMenuProps {
   enabledSliceCount: number;
   imageFormat: ImageExportFormat;
   exportTask: ExportTaskKind;
+  currentBatchCount?: number;
   onExportMultiPagePdf: () => void;
   onExportSinglePagePdf: () => void;
+  onExportBatchMergedPdf?: () => void;
   onExportSlicesZip: () => void;
   onDownloadFullOriginal: () => void;
 }
@@ -41,8 +44,10 @@ export function ExportMenu({
   enabledSliceCount,
   imageFormat,
   exportTask,
+  currentBatchCount = 0,
   onExportMultiPagePdf,
   onExportSinglePagePdf,
+  onExportBatchMergedPdf,
   onExportSlicesZip,
   onDownloadFullOriginal,
 }: ExportMenuProps) {
@@ -63,6 +68,7 @@ export function ExportMenu({
   const isExportBusy =
     exportTask === 'pdf-multi' ||
     exportTask === 'pdf-single' ||
+    exportTask === 'pdf-batch' ||
     exportTask === 'zip' ||
     exportTask === 'full-png';
   const isMenuOpen = open && !isAnyTaskBusy;
@@ -75,11 +81,13 @@ export function ExportMenu({
       ? '生成 PDF…'
       : exportTask === 'pdf-single'
         ? '生成单页 PDF…'
-        : exportTask === 'zip'
-          ? '打包 ZIP…'
-          : exportTask === 'full-png'
-            ? '合成原图…'
-            : '导出';
+        : exportTask === 'pdf-batch'
+          ? '合并 PDF…'
+          : exportTask === 'zip'
+            ? '打包 ZIP…'
+            : exportTask === 'full-png'
+              ? '合成原图…'
+              : '导出';
 
   function clearTimers() {
     if (openTimerRef.current !== null) {
@@ -207,6 +215,25 @@ export function ExportMenu({
               <p className="mt-0.5 text-xs text-muted-foreground">将拼接后的长图排为 1 页</p>
             </div>
           </DropdownMenuItem>
+
+          {currentBatchCount >= 2 && onExportBatchMergedPdf && (
+            <DropdownMenuItem
+              onSelect={() => {
+                setOpen(false);
+                onExportBatchMergedPdf();
+              }}
+            >
+              <Layers className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold tabular-nums">
+                  本批合并 PDF（{currentBatchCount} 个网页）
+                </div>
+                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                  按本批顺序合并最新修改后的 {currentBatchCount} 个网页为 1 个 PDF
+                </p>
+              </div>
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuSeparator />
           <DropdownMenuLabel>图片导出</DropdownMenuLabel>

@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { WorkbenchLoadedData } from '@/hooks/useWorkbenchCapture';
+import {
+  buildAndDownloadMultiPagePdf,
+  buildAndDownloadSinglePagePdf,
+  buildAndDownloadSlicesZip,
+} from '@/hooks/useWorkbenchExportHelpers';
+import { exportBatchMergedPdf } from '@/lib/batch-pdf-export';
 import { normalizeRanges, renderFullPng } from '@/lib/full-png-export';
 import { getImageFormatMeta, LOSSY_IMAGE_QUALITY } from '@/lib/image-format';
-import { buildMultiPagePdf, buildSinglePagePdf, type PdfImageInput } from '@/lib/pdf-export';
 import { formatBytes, formatShortcut, sanitizeFilename } from '@/lib/platform';
 import {
   copyPngToClipboard,
   downloadBlob,
   MAX_CANVAS_DIMENSION,
-  renderRanges,
   renderRegion,
-  renderRegionsParallel,
 } from '@/lib/renderer';
 import type { ImageExportFormat, SliceSegment } from '@/lib/types';
-import { buildSlicesZip, type ZipFileEntry } from '@/lib/zip-export';
 
-export type ExportTaskKind = 'idle' | 'zip' | 'pdf-multi' | 'pdf-single' | 'full-png' | 'copy-full';
+export type ExportTaskKind =
+  'idle' | 'zip' | 'pdf-multi' | 'pdf-single' | 'pdf-batch' | 'full-png' | 'copy-full';
 
 const FULL_COPY_FEEDBACK_MS = 2200;
 
@@ -30,6 +33,7 @@ interface UseWorkbenchExportParams {
   pdfPageWidthPt: number;
   pdfMarginPt: number;
   revision: number;
+  onBeforeBatchExport?: () => Promise<void>;
 }
 
 const EMPTY_SET: ReadonlySet<number> = new Set();
@@ -44,6 +48,7 @@ export function useWorkbenchExport({
   pdfPageWidthPt,
   pdfMarginPt,
   revision,
+  onBeforeBatchExport,
 }: UseWorkbenchExportParams) {
   const [copiedRecord, setCopiedRecord] = useState<{ revision: number; indexes: Set<number> }>({
     revision,
@@ -147,30 +152,12 @@ export function useWorkbenchExport({
     setExportTask('zip');
     const toastId = toast.loading(`正在生成并将 ${enabledSlices.length} 张切片打包为 ZIP…`);
     try {
-      const base = sanitizeFilename(data.capture.title);
-      const ext = getImageFormatMeta(imageFormat).extension;
-
-      const renderedList = await renderRegionsParallel(
-        data.tiles,
-        pixelWidth,
-        pixelHeight,
-        enabledSlices.map((slice) => ({
-          yStart: slice.yStart,
-          yEnd: slice.yEnd,
-          maxEdge: resolvedMaxEdge,
-          format: imageFormat,
-          jpegQuality: LOSSY_IMAGE_QUALITY,
-        })),
+      const zipBlob = await buildAndDownloadSlicesZip(
+        data,
+        enabledSlices,
+        resolvedMaxEdge,
+        imageFormat,
       );
-
-      const entries: ZipFileEntry[] = renderedList.map((rendered, i) => ({
-        filename: `${base}-${String(i + 1).padStart(2, '0')}.${ext}`,
-        bytes: rendered.bytes,
-      }));
-
-      const zipBytes = buildSlicesZip(entries);
-      const zipBlob = new Blob([zipBytes], { type: 'application/zip' });
-      downloadBlob(zipBlob, `${base}-slices.zip`);
       toast.success(
         `已导出 ZIP 压缩包（${enabledSlices.length} 张图 · ${formatBytes(zipBlob.size)}）`,
         { id: toastId },
@@ -192,36 +179,14 @@ export function useWorkbenchExport({
     setExportTask('pdf-multi');
     const toastId = toast.loading(`正在生成 ${enabledSlices.length} 页高清 PDF…`);
     try {
-      const base = sanitizeFilename(data.capture.title);
-
-      const renderedList = await renderRegionsParallel(
-        data.tiles,
-        pixelWidth,
-        pixelHeight,
-        enabledSlices.map((slice) => ({
-          yStart: slice.yStart,
-          yEnd: slice.yEnd,
-          maxEdge: resolvedMaxEdge,
-          format: 'jpeg',
-          jpegQuality: LOSSY_IMAGE_QUALITY,
-        })),
+      const { blob, pageCount } = await buildAndDownloadMultiPagePdf(
+        data,
+        enabledSlices,
+        resolvedMaxEdge,
+        pdfPageWidthPt,
+        pdfMarginPt,
       );
-
-      const pages: PdfImageInput[] = renderedList.map((rendered) => ({
-        bytes: rendered.bytes,
-        format: 'jpeg',
-        width: rendered.width,
-        height: rendered.height,
-      }));
-
-      const pdfBytes = await buildMultiPagePdf(pages, {
-        pageWidthPt: pdfPageWidthPt,
-        marginPt: pdfMarginPt,
-        title: data.capture.title,
-      });
-      const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-      downloadBlob(pdfBlob, `${base}.pdf`);
-      toast.success(`已导出高清多页 PDF（${pages.length} 页 · ${formatBytes(pdfBlob.size)}）`, {
+      toast.success(`已导出高清多页 PDF（${pageCount} 页 · ${formatBytes(blob.size)}）`, {
         id: toastId,
       });
     } catch (err) {
@@ -241,39 +206,39 @@ export function useWorkbenchExport({
     setExportTask('pdf-single');
     const toastId = toast.loading('正在生成单页长图 PDF…');
     try {
-      const base = sanitizeFilename(data.capture.title);
-      const rendered = await renderRanges(
-        data.tiles,
-        pixelWidth,
-        pixelHeight,
+      const { blob, clampedByCanvasLimit } = await buildAndDownloadSinglePagePdf(
+        data,
         enabledRanges,
-        null,
-        'jpeg',
-        LOSSY_IMAGE_QUALITY,
+        pdfPageWidthPt,
+        pdfMarginPt,
       );
-      const pdfBytes = await buildSinglePagePdf(
-        {
-          bytes: rendered.bytes,
-          format: 'jpeg',
-          width: rendered.width,
-          height: rendered.height,
-        },
-        {
-          pageWidthPt: pdfPageWidthPt,
-          marginPt: pdfMarginPt,
-          title: data.capture.title,
-        },
-      );
-      const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-      downloadBlob(pdfBlob, `${base}-single-page.pdf`);
-      const extraHint = rendered.clampedByCanvasLimit
+      const extraHint = clampedByCanvasLimit
         ? `（原图超出 ${MAX_CANVAS_DIMENSION} px 画布上限，已自动等比微缩）`
         : '';
-      toast.success(`已导出单页长图 PDF（1 页 · ${formatBytes(pdfBlob.size)}）${extraHint}`, {
+      toast.success(`已导出单页长图 PDF（1 页 · ${formatBytes(blob.size)}）${extraHint}`, {
         id: toastId,
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '生成单页 PDF 失败。', { id: toastId });
+    } finally {
+      setExportTask('idle');
+    }
+  }
+
+  async function exportBatchPdf() {
+    const batchId = data.capture.batchId;
+    if (exportTask !== 'idle' || !batchId) return;
+
+    setExportTask('pdf-batch');
+    const toastId = toast.loading('正在合并本批长图 PDF…');
+    try {
+      await onBeforeBatchExport?.();
+      const result = await exportBatchMergedPdf(batchId);
+      toast.success(`已下载合并 PDF（${result.captureCount} 个网页，共 ${result.pageCount} 页）`, {
+        id: toastId,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '生成本批合并 PDF 失败。', { id: toastId });
     } finally {
       setExportTask('idle');
     }
@@ -304,8 +269,6 @@ export function useWorkbenchExport({
     const toastId = toast.loading(isEdited ? '正在准备拼接后的长图…' : '正在准备完整长图…');
     let renderError: unknown = null;
     try {
-      // 在用户点击手势内同步触发剪贴板写入，并将 PNG 编码 Promise 交由 ClipboardItem 解析，
-      // 避免超长图流式编码耗时导致浏览器用户激活态过期。
       let renderedBlob: Blob | null = null;
       const blobPromise = renderFullPng(data.tiles, { ranges: rangesSnapshot }).then(
         (blob) => {
@@ -377,6 +340,7 @@ export function useWorkbenchExport({
     exportSlicesZip,
     exportMultiPagePdf,
     exportSinglePagePdf,
+    exportBatchPdf,
     downloadFullOriginal,
   };
 }
