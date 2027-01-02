@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.9](https://github.com/bosens-China/DOMParcel/compare/v0.1.8...v0.1.9) (2027-01-02)
+
+
+### Bug Fixes
+
+* **capture:** 修正响应式图片地址拆分并在请求失败时复用已加载图像 ([826874a](https://github.com/bosens-China/DOMParcel/commit/826874a6f11c3989df50711fe72c98b7167b7333))
+* **paste:** 提示用户在目标网页确认粘贴结果 ([42ec139](https://github.com/bosens-China/DOMParcel/commit/42ec13901e6eb282ecc5b846a92238cd3e9592fb))
+* **ui:** 按 Esc 取消数值编辑时阻止失焦保存 ([500cd00](https://github.com/bosens-China/DOMParcel/commit/500cd00ccd54f11fbe28f89e93778b8bb9abd1f5))
+* **workbench:** 避免跨源 Worker 导致切片复制和导出时标签页崩溃 ([3229160](https://github.com/bosens-China/DOMParcel/commit/322916067d080608bda9d9c657a3c65ff8662704))
+
 ## [0.1.8](https://github.com/bosens-China/DOMParcel/compare/v0.1.7...v0.1.8) (2027-01-02)
 
 
