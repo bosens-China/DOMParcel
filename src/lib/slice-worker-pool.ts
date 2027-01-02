@@ -3,6 +3,7 @@ import type {
   WorkerEncodeResponse,
   WorkerSlicePart,
 } from './slice-encode.worker';
+import workerScript from './slice-encode.worker.ts?worker&url';
 import type { ImageExportFormat } from './types';
 
 const MAX_WORKER_POOL_SIZE = 4;
@@ -54,12 +55,27 @@ function resolvePoolLimit(): number {
   return Math.max(1, Math.min(MAX_WORKER_POOL_SIZE, Math.floor(cores)));
 }
 
+// WXT 开发时脚本可能来自 HTTP 服务器。Chrome 会直接终止跨源创建 Worker 的
+// 扩展页面，无法靠 try/catch 或 onerror 恢复。先校验 Vite 实际输出的地址。
+function resolveWorkerUrl(): URL | null {
+  if (typeof location === 'undefined' || !location.host) return null;
+  try {
+    const url = new URL(workerScript, location.href);
+    return url.protocol === location.protocol && url.host === location.host ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+const workerUrl = resolveWorkerUrl();
+
 export function isSliceWorkerSupported(): boolean {
   return (
     !workerPoolUnsupported &&
     typeof Worker !== 'undefined' &&
     typeof OffscreenCanvas !== 'undefined' &&
-    typeof createImageBitmap === 'function'
+    typeof createImageBitmap === 'function' &&
+    workerUrl !== null
   );
 }
 
@@ -100,10 +116,9 @@ function removeSlot(target: PooledWorkerSlot): void {
 }
 
 function createWorkerSlot(): PooledWorkerSlot | null {
+  if (!workerUrl) return null;
   try {
-    const worker = new Worker(new URL('./slice-encode.worker.ts', import.meta.url), {
-      type: 'module',
-    });
+    const worker = new Worker(workerUrl, { type: 'module' });
 
     const slot: PooledWorkerSlot = {
       worker,

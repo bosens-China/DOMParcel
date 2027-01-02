@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { encodeSliceWithWorkerPool, type PreparedWorkerSlice } from './slice-worker-pool';
+import type { PreparedWorkerSlice } from './slice-worker-pool';
+
+vi.mock('./slice-encode.worker.ts?worker&url', () => ({
+  default: '/assets/slice-encode.worker.js',
+}));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -8,6 +12,8 @@ afterEach(() => {
 
 it('rejects a job when its worker crashes during preparation and drains queued jobs without respawning', async () => {
   vi.useFakeTimers();
+  vi.stubGlobal('location', new URL('chrome-extension://abc/workbench.html'));
+  const { encodeSliceWithWorkerPool } = await import('./slice-worker-pool');
   let spawnCount = 0;
   const worker = {
     onerror: (_event: { message: string }) => {},
