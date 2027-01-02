@@ -1,3 +1,4 @@
+import { openDB } from 'idb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computeContextMenuHistoryLimit,
@@ -9,6 +10,7 @@ import { MAX_PDF_MARGIN_PT, MAX_PDF_PAGE_WIDTH_PT, MIN_PDF_PAGE_WIDTH_PT } from 
 import {
   buildBatchBottomTrimSlicePlan,
   buildBatchParamSlicePlan,
+  clearAllCaptures,
   DEFAULT_PREFERENCES,
   listEditedCaptureIds,
   loadPinnedMergedBatchId,
@@ -16,6 +18,7 @@ import {
   loadSlicePlan,
   PINNED_MERGED_BATCH_STORAGE_KEY,
   PREFERENCES_STORAGE_KEY,
+  pruneExpiredCaptures,
   removeSlicePlans,
   savePinnedMergedBatchId,
   savePreferences,
@@ -24,6 +27,8 @@ import {
   SLICE_PLANS_STORAGE_KEY,
 } from './storage';
 import type { CaptureSlicePlan } from './types';
+
+vi.mock('idb', () => ({ openDB: vi.fn() }));
 
 function stubBrowserStorage(initial: Record<string, unknown> = {}) {
   const store: Record<string, unknown> = { ...initial };
@@ -106,6 +111,39 @@ describe('storage slice plan & preferences compatibility', () => {
     expect(savedPrefs.pdfMarginPt).toBe(0);
     expect((await loadPreferences()).pdfPageWidthPt).toBe(MIN_PDF_PAGE_WIDTH_PT);
   });
+
+  it.each([
+    ['system', 'png', 511, 512, 199, 200, 121, 120],
+    ['dark', 'jpeg', 8001, 8000, 4001, 4000, -1, 0],
+    ['light', 'webp', 513.5, 514, 595.4, 595, 11.6, 12],
+  ] as const)(
+    'persists %s theme with %s and independently normalizes numeric options',
+    async (
+      theme,
+      imageFormat,
+      edge,
+      expectedEdge,
+      width,
+      expectedWidth,
+      margin,
+      expectedMargin,
+    ) => {
+      stubBrowserStorage();
+      await Promise.all([
+        savePreferences({ theme }),
+        savePreferences({ defaultPreset: 'custom', customMaxEdge: edge, imageFormat }),
+        savePreferences({ pdfPageWidthPt: width, pdfMarginPt: margin }),
+      ]);
+      expect(await loadPreferences()).toMatchObject({
+        theme,
+        imageFormat,
+        defaultPreset: 'custom',
+        customMaxEdge: expectedEdge,
+        pdfPageWidthPt: expectedWidth,
+        pdfMarginPt: expectedMargin,
+      });
+    },
+  );
 
   it('retains more than 20 slice plans without truncating and tracks edited IDs accurately', async () => {
     stubBrowserStorage();
@@ -307,4 +345,48 @@ describe('lossless batch slice plan builders', () => {
     expect(trimmed?.cropBottom).toBe(3000);
     expect(trimmed?.cutPoints).toEqual([1500]);
   });
+});
+
+it('prunes only older captures and their edits, then clears the cache without resetting preferences', async () => {
+  const store = stubBrowserStorage();
+  const now = Date.now();
+  const cutoff = now - 7 * 86_400_000;
+  const remove = vi.fn();
+  const clear = vi.fn();
+  const openCursor = vi.fn(async () => ({
+    value: { id: 'expired' },
+    delete: remove,
+    continue: async () => null,
+  }));
+  vi.stubGlobal('IDBKeyRange', { upperBound: (end: number, open: boolean) => ({ end, open }) });
+  vi.mocked(openDB).mockResolvedValue({
+    clear,
+    transaction: () => ({ store: { index: () => ({ openCursor }) }, done: Promise.resolve() }),
+  } as unknown as Awaited<ReturnType<typeof openDB>>);
+
+  const prefs = await savePreferences({ theme: 'dark', defaultPreset: 'gemini' });
+  await savePinnedMergedBatchId('pinned');
+  await saveSlicePlans(
+    ['expired', 'kept'].map((captureId) => ({
+      captureId,
+      preset: 'gemini',
+      customMaxEdge: 1568,
+      cropTop: 0,
+      cropBottom: 500,
+      cutPoints: [],
+      disabledIndexes: [],
+      imageFormat: 'png',
+      updatedAt: now,
+    })),
+  );
+  expect(await pruneExpiredCaptures(now)).toBe(1);
+  expect(openCursor).toHaveBeenCalledWith({ end: cutoff, open: true });
+  expect(remove).toHaveBeenCalledOnce();
+  expect(await listEditedCaptureIds()).toEqual(new Set(['kept']));
+
+  await clearAllCaptures();
+  expect(clear).toHaveBeenCalledWith('captures');
+  expect(store[SLICE_PLANS_STORAGE_KEY]).toBeUndefined();
+  expect(await loadPinnedMergedBatchId()).toBeNull();
+  expect(await loadPreferences()).toEqual(prefs);
 });

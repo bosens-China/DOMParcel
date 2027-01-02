@@ -47,6 +47,25 @@ describe('slicing', () => {
     }
   });
 
+  it.each([
+    [3071, 3071],
+    [3072, 3072],
+    [3073, 3072],
+    [3200, 3072],
+  ])('caps both axes without upscaling a %i px source in the 3072 preset', (width, expected) => {
+    const edge = resolveMaxEdge('gemini', 512);
+    const cuts = computeAutoCutPoints(width, 0, 9000, edge);
+    const slices = buildSliceSegments(width, 0, 9000, cuts, edge);
+    expect(cuts).toEqual([3000, 6000]);
+    for (const slice of slices) {
+      expect(slice.outputWidth).toBe(expected);
+      expect(slice.outputHeight).toBe(Math.round((3000 * expected) / width));
+    }
+    const [merged] = buildSliceSegments(width, 0, 9000, [], edge);
+    expect(merged?.outputHeight).toBe(3072);
+    expect(merged?.outputWidth).toBe(Math.round((width * 3072) / 9000));
+  });
+
   it('returns zero cuts when original preset is active or image already fits', () => {
     expect(computeAutoCutPoints(1200, 0, 12000, null)).toEqual([]);
     expect(computeAutoCutPoints(1200, 0, 1400, 1568)).toEqual([]);

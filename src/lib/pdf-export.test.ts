@@ -54,6 +54,23 @@ describe('pdf-export', () => {
     expect(Math.round(second.height)).toBe(600);
   });
 
+  it.each([
+    [200, 0, 200],
+    [200, 50, 200],
+    [200, 120, 340],
+    [4000, 120, 4000],
+  ])('keeps room for content at width %i and margin %i', async (width, margin, expectedWidth) => {
+    const bytes = await buildSinglePagePdf(
+      { bytes: samplePngBytes(), format: 'png', width: 100, height: 200 },
+      { pageWidthPt: width, marginPt: margin },
+    );
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPage(0).getSize()).toEqual({
+      width: expectedWidth,
+      height: 2 * (expectedWidth - 2 * margin) + 2 * margin,
+    });
+  });
+
   it('builds a valid custom single-page PDF', async () => {
     const png = samplePngBytes();
     const pdfBytes = await buildSinglePagePdf(
