@@ -13,8 +13,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { formatBytes } from '@/lib/platform';
-import { CAPTURE_RETENTION_DAYS, clearAllCaptures, listCaptureSummaries } from '@/lib/storage';
-import type { CaptureSummary } from '@/lib/types';
+import { CAPTURE_RETENTION_DAYS, listCaptureSummaries } from '@/lib/storage';
+import type { CaptureSummary, RuntimeResponse } from '@/lib/types';
 
 export function CacheManageCard() {
   const [captures, setCaptures] = useState<CaptureSummary[]>([]);
@@ -48,8 +48,12 @@ export function CacheManageCard() {
   async function handleClearCache() {
     setClearing(true);
     try {
-      await clearAllCaptures();
-      await browser.runtime.sendMessage({ type: 'REFRESH_CONTEXT_MENUS' }).catch(() => undefined);
+      const res = (await browser.runtime.sendMessage({
+        type: 'CLEAR_ALL_CAPTURES',
+      })) as RuntimeResponse | undefined;
+      if (!res?.ok) {
+        throw new Error(res?.error ?? '清空缓存失败');
+      }
       setCaptures([]);
       setConfirmOpen(false);
       toast.success('已清空全部本地长图缓存');

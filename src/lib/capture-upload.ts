@@ -28,6 +28,11 @@ interface ActiveTileHeader {
 
 export interface UploadPortLike {
   name: string;
+  sender?: {
+    tab?: {
+      id?: number;
+    };
+  };
   postMessage: (message: Record<string, unknown>) => void;
   disconnect: () => void;
   onMessage: {

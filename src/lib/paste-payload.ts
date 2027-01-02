@@ -240,7 +240,7 @@ async function renderPlannedSliceInServiceWorker(
   }
 }
 
-async function renderCaptureSlicesInServiceWorker(
+export async function renderCaptureSlicesInServiceWorker(
   capture: CaptureRecord,
   plan: ResolvedPastePlan,
   format: ImageExportFormat,

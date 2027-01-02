@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatBatchMergedPdfPasteToast,
+  formatSinglePdfPasteToast,
+  formatSingleSlicesPasteToast,
+} from './background-paste';
+import {
   buildContextMenuSpecs,
   CONTEXT_MENU_CAPTURE_ID,
   CONTEXT_MENU_HISTORY_PDF_PREFIX,
   CONTEXT_MENU_HISTORY_SLICES_PREFIX,
+  CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX,
   CONTEXT_MENU_PASTE_HISTORY_PDF_ID,
   CONTEXT_MENU_PASTE_HISTORY_SLICES_ID,
   CONTEXT_MENU_PASTE_LATEST_PDF_ID,
@@ -29,7 +35,7 @@ describe('context-menus helpers', () => {
     expect(formatShortTimestamp(localDate.getTime())).toBe('12/11 09:05');
   });
 
-  it('parses capture, latest, and history menu actions safely', () => {
+  it('parses capture, latest, batch merged PDF, and history menu actions safely', () => {
     expect(parseContextMenuAction(CONTEXT_MENU_CAPTURE_ID)).toEqual({ kind: 'capture' });
     expect(parseContextMenuAction(CONTEXT_MENU_PASTE_LATEST_SLICES_ID)).toEqual({
       kind: 'paste',
@@ -39,6 +45,11 @@ describe('context-menus helpers', () => {
       kind: 'paste',
       mode: 'pdf',
     });
+    expect(parseContextMenuAction(`${CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX}batch-9`)).toEqual({
+      kind: 'paste-batch-pdf',
+      batchId: 'batch-9',
+    });
+    expect(parseContextMenuAction(CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX)).toBeNull();
     expect(parseContextMenuAction(`${CONTEXT_MENU_HISTORY_SLICES_PREFIX}abc-123`)).toEqual({
       kind: 'paste',
       mode: 'slices',
@@ -78,17 +89,21 @@ describe('context-menus helpers', () => {
     expect(pasteParents.every((item) => item.enabled === false)).toBe(true);
     expect(specs[2]?.title).toBe('粘贴最近切片（暂无长图）');
     expect(specs[3]?.title).toBe('粘贴最近 PDF（暂无长图）');
-    expect(specs[5]?.title).toBe('粘贴历史长图切片（暂无长图）');
-    expect(specs[6]?.title).toBe('粘贴历史长图 PDF（暂无长图）');
+    expect(specs[5]?.title).toBe('粘贴历史切片（暂无长图）');
+    expect(specs[6]?.title).toBe('粘贴历史 PDF（暂无长图）');
   });
 
-  it('builds enabled latest and history submenus for both slices and PDF', () => {
+  it('builds enabled latest and symmetrical history submenus without batch item for singles only', () => {
     const t1 = new Date(2026, 11, 16, 15, 30).getTime();
     const t2 = new Date(2026, 11, 15, 9, 5).getTime();
     const specs = buildContextMenuSpecs([
       { id: 'cap-1', title: '新款耳机详情页', capturedAt: t1 },
       { id: 'cap-2', title: '技术架构文档', capturedAt: t2 },
     ]);
+
+    expect(specs.some((item) => item.id?.startsWith(CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX))).toBe(
+      false,
+    );
 
     const latestSlices = specs.find((item) => item.id === CONTEXT_MENU_PASTE_LATEST_SLICES_ID);
     const latestPdf = specs.find((item) => item.id === CONTEXT_MENU_PASTE_LATEST_PDF_ID);
@@ -111,5 +126,100 @@ describe('context-menus helpers', () => {
     ]);
     expect(pdfHistory[0]?.title).toBe('1. 新款耳机详情页 · 12/16 15:30');
     expect(pdfHistory[1]?.title).toBe('2. 技术架构文档 · 12/15 09:05');
+  });
+
+  it('exposes merged batch PDF menu entry when latest >=2 batch exists and hides it when <2', () => {
+    const t = new Date(2026, 11, 16, 16, 0).getTime();
+    const specs = buildContextMenuSpecs([
+      { id: 'single-top', title: '单页截图', capturedAt: t + 1000 },
+      {
+        id: 'b-0',
+        title: '商品 A',
+        capturedAt: t,
+        batchId: 'batch-1',
+        batchIndex: 0,
+        batchCreatedAt: t,
+      },
+      {
+        id: 'b-1',
+        title: '商品 B',
+        capturedAt: t,
+        batchId: 'batch-1',
+        batchIndex: 1,
+        batchCreatedAt: t,
+      },
+      {
+        id: 'b-2',
+        title: '商品 C',
+        capturedAt: t,
+        batchId: 'batch-1',
+        batchIndex: 2,
+        batchCreatedAt: t,
+      },
+    ]);
+
+    const batchItem = specs.find(
+      (item) => item.id === `${CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX}batch-1`,
+    );
+    expect(batchItem).toBeDefined();
+    expect(batchItem?.title).toBe('粘贴最近批次合并 PDF（3 个网页）');
+    expect(batchItem?.enabled).toBe(true);
+
+    // 删至只剩 1 条时自动隐藏合并 PDF 入口
+    const specsAfterDelete = buildContextMenuSpecs([
+      { id: 'single-top', title: '单页截图', capturedAt: t + 1000 },
+      {
+        id: 'b-0',
+        title: '商品 A',
+        capturedAt: t,
+        batchId: 'batch-1',
+        batchIndex: 0,
+        batchCreatedAt: t,
+      },
+    ]);
+    expect(
+      specsAfterDelete.some((item) => item.id?.startsWith(CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX)),
+    ).toBe(false);
+
+    // 手动固定某历史批次时，仅保留 1 个合并 PDF 菜单项并切换为「已选批次」文案
+    const pinnedSpecs = buildContextMenuSpecs(
+      [
+        {
+          id: 'b-0',
+          title: '商品 A',
+          capturedAt: t,
+          batchId: 'batch-1',
+          batchIndex: 0,
+          batchCreatedAt: t,
+        },
+        {
+          id: 'b-1',
+          title: '商品 B',
+          capturedAt: t,
+          batchId: 'batch-1',
+          batchIndex: 1,
+          batchCreatedAt: t,
+        },
+      ],
+      { batchId: 'batch-old', count: 4, isPinned: true },
+    );
+    const batchItems = pinnedSpecs.filter((item) =>
+      item.id?.startsWith(CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX),
+    );
+    expect(batchItems).toHaveLength(1);
+    expect(batchItems[0]?.id).toBe(`${CONTEXT_MENU_PASTE_BATCH_PDF_PREFIX}batch-old`);
+    expect(batchItems[0]?.title).toBe('粘贴已选批次合并 PDF（4 个网页）');
+  });
+});
+
+describe('title-aware paste toast copy', () => {
+  it('formats single slices, single PDF, and merged batch PDF toasts cleanly without escaping &', () => {
+    expect(formatSingleSlicesPasteToast('Q&A  商品详情页', 4)).toBe(
+      '已粘贴「Q&A 商品详情页」4 张切片',
+    );
+    expect(formatSinglePdfPasteToast('这是一段非常长的技术文章标题超过十六个字符啦', 6)).toBe(
+      '已粘贴「这是一段非常长的技术文章标题超过…」PDF（6 页）',
+    );
+    expect(formatBatchMergedPdfPasteToast(5, 14)).toBe('已粘贴合并 PDF（5 个网页，共 14 页）');
   });
 });

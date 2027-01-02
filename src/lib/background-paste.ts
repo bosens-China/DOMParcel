@@ -1,3 +1,5 @@
+import { buildPasteMergedBatchPdf } from '@/lib/batch-pdf-paste';
+import { formatShortCaptureTitle } from '@/lib/capture-ordering';
 import { refreshContextMenus } from '@/lib/context-menus';
 import { assertCapturableUrl, bytesToBase64 } from '@/lib/html-capture-utils';
 import { isValidImageExportFormat } from '@/lib/image-format';
@@ -9,14 +11,36 @@ import {
   type PasteFilePayload,
   type PastePayloadMode,
 } from '@/lib/paste-payload';
-import { getCapture, getLatestCapture, loadPreferences, loadSlicePlan } from '@/lib/storage';
+import {
+  getBatchCaptureSummaries,
+  getCapture,
+  getLatestCapture,
+  loadPreferences,
+  loadSlicePlan,
+} from '@/lib/storage';
 import type { ImageExportFormat } from '@/lib/types';
 
 const PASTE_PACKET_BYTES = 1_500_000;
 const PASTE_STREAM_TIMEOUT_MS = 25_000;
 const LOADING_TOAST_MAX_MS = 30_000;
 
-let activePasteMode: PastePayloadMode | null = null;
+type ActivePasteMode = PastePayloadMode | 'batch-pdf';
+
+let activePasteMode: ActivePasteMode | null = null;
+
+export function formatSingleSlicesPasteToast(title: string, sliceCount: number): string {
+  const shortTitle = formatShortCaptureTitle(title, 16);
+  return `已粘贴「${shortTitle}」${sliceCount} 张切片`;
+}
+
+export function formatSinglePdfPasteToast(title: string, pageCount: number): string {
+  const shortTitle = formatShortCaptureTitle(title, 16);
+  return `已粘贴「${shortTitle}」PDF（${pageCount} 页）`;
+}
+
+export function formatBatchMergedPdfPasteToast(captureCount: number, pageCount: number): string {
+  return `已粘贴合并 PDF（${captureCount} 个网页，共 ${pageCount} 页）`;
+}
 
 async function ensurePasteTargetReady(tabId: number): Promise<void> {
   await browser.scripting.executeScript({
@@ -118,17 +142,25 @@ function streamFilesToTab(
   });
 }
 
-function formatPasteError(error: unknown, mode: PastePayloadMode): string {
+function formatPasteError(error: unknown, mode: ActivePasteMode): string {
   const raw = error instanceof Error ? error.message : '';
+  const isPdf = mode === 'pdf' || mode === 'batch-pdf';
   if (/cannot access|extensions gallery|restricted|missing host permission/i.test(raw)) {
-    return mode === 'pdf'
+    return isPdf
       ? '当前页面受浏览器安全策略限制，无法粘贴长图 PDF，请在普通网页或 AI 对话页中使用。'
       : '当前页面受浏览器安全策略限制，无法粘贴长图切片，请在普通网页或 AI 对话页中使用。';
   }
   if (raw) return raw;
+  return isPdf ? '粘贴长图 PDF 到输入框失败，请重试。' : '粘贴长图切片到输入框失败，请重试。';
+}
+
+function getBusyPasteMessage(mode: ActivePasteMode): string {
+  if (mode === 'batch-pdf') {
+    return '已有批次合并 PDF 粘贴任务正在进行，请稍候…';
+  }
   return mode === 'pdf'
-    ? '粘贴长图 PDF 到输入框失败，请重试。'
-    : '粘贴长图切片到输入框失败，请重试。';
+    ? '已有长图 PDF 粘贴任务正在进行，请稍候…'
+    : '已有长图切片粘贴任务正在进行，请稍候…';
 }
 
 async function probeTabPasteFormat(
@@ -161,11 +193,7 @@ export async function pasteCaptureToTab(
   if (typeof tabId !== 'number') return;
 
   if (activePasteMode !== null) {
-    const busyText =
-      activePasteMode === 'pdf'
-        ? '已有长图 PDF 粘贴任务正在进行，请稍候…'
-        : '已有长图切片粘贴任务正在进行，请稍候…';
-    await notifyTabToast(tabId, busyText, 'info', 2000);
+    await notifyTabToast(tabId, getBusyPasteMessage(activePasteMode), 'info', 2000);
     return;
   }
 
@@ -221,11 +249,84 @@ export async function pasteCaptureToTab(
 
     const successText =
       mode === 'pdf'
-        ? `已将高清 PDF（${bundle.sliceCount} 页）粘贴到输入框`
-        : `已将 ${bundle.files.length} 张高清切片粘贴到输入框`;
+        ? formatSinglePdfPasteToast(bundle.captureTitle, bundle.sliceCount)
+        : formatSingleSlicesPasteToast(bundle.captureTitle, bundle.files.length);
     await notifyTabToast(tabId, successText, 'success', 3200);
   } catch (error) {
     await notifyTabToast(tabId, formatPasteError(error, mode), 'error', 4200);
+  } finally {
+    activePasteMode = null;
+  }
+}
+
+export async function pasteBatchMergedPdfToTab(
+  tabId: number | undefined,
+  tabUrl: string | undefined,
+  batchId: string,
+): Promise<void> {
+  if (typeof tabId !== 'number') return;
+
+  if (activePasteMode !== null) {
+    await notifyTabToast(tabId, getBusyPasteMessage(activePasteMode), 'info', 2000);
+    return;
+  }
+
+  try {
+    assertCapturableUrl(tabUrl);
+  } catch (error) {
+    await notifyTabToast(tabId, formatPasteError(error, 'batch-pdf'), 'error', 4200);
+    return;
+  }
+
+  activePasteMode = 'batch-pdf';
+  try {
+    await ensurePasteTargetReady(tabId);
+
+    const summaries = await getBatchCaptureSummaries(batchId);
+    if (summaries.length === 0) {
+      void refreshContextMenus();
+      await notifyTabToast(
+        tabId,
+        '该批次长图已过期或被清理，请重新选择或生成长图。',
+        'error',
+        4200,
+      );
+      return;
+    }
+
+    if (summaries.length < 2) {
+      void refreshContextMenus();
+    }
+
+    await notifyTabToast(
+      tabId,
+      `正在合并生成 ${summaries.length} 个网页的高清 PDF…`,
+      'info',
+      LOADING_TOAST_MAX_MS,
+    );
+
+    const preferences = await loadPreferences();
+    const merged = await buildPasteMergedBatchPdf(
+      summaries.map((item) => item.id),
+      preferences,
+    );
+
+    await ensurePasteTargetReady(tabId);
+    const result = await streamFilesToTab(tabId, [merged.file]);
+
+    if (!result.ok) {
+      await notifyTabToast(tabId, result.error, 'error', 4200);
+      return;
+    }
+
+    await notifyTabToast(
+      tabId,
+      formatBatchMergedPdfPasteToast(merged.captureCount, merged.pageCount),
+      'success',
+      3200,
+    );
+  } catch (error) {
+    await notifyTabToast(tabId, formatPasteError(error, 'batch-pdf'), 'error', 4200);
   } finally {
     activePasteMode = null;
   }

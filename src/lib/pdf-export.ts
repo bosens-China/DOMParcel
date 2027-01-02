@@ -77,21 +77,14 @@ export function computePdfPageLayout(
   };
 }
 
-export async function buildMultiPagePdf(
+/**
+ * 逐张将已编码图片嵌入既有 PDFDocument，便于多页批次按条流式追加并及时释放上一条位图缓存。
+ */
+export async function appendImagesToPdfDocument(
+  pdfDoc: PDFDocument,
   images: readonly PdfImageInput[],
-  options: PdfBuildOptions = {},
-): Promise<Uint8Array<ArrayBuffer>> {
-  if (images.length === 0) {
-    throw new Error('至少需要一张切片才能导出 PDF。');
-  }
-
-  const pdfDoc = await PDFDocument.create();
-  if (options.title) {
-    pdfDoc.setTitle(options.title);
-  }
-  pdfDoc.setCreator('DOMParcel');
-  pdfDoc.setProducer('DOMParcel');
-
+  options: Pick<PdfBuildOptions, 'pageWidthPt' | 'marginPt'> = {},
+): Promise<number> {
   const pageWidthPt = options.pageWidthPt ?? DEFAULT_PDF_PAGE_WIDTH_PT;
   const marginPt = options.marginPt ?? 0;
 
@@ -110,6 +103,26 @@ export async function buildMultiPagePdf(
       height: layout.drawHeight,
     });
   }
+
+  return images.length;
+}
+
+export async function buildMultiPagePdf(
+  images: readonly PdfImageInput[],
+  options: PdfBuildOptions = {},
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (images.length === 0) {
+    throw new Error('至少需要一张切片才能导出 PDF。');
+  }
+
+  const pdfDoc = await PDFDocument.create();
+  if (options.title) {
+    pdfDoc.setTitle(options.title);
+  }
+  pdfDoc.setCreator('DOMParcel');
+  pdfDoc.setProducer('DOMParcel');
+
+  await appendImagesToPdfDocument(pdfDoc, images, options);
 
   const saved = await pdfDoc.save();
   return new Uint8Array(saved);

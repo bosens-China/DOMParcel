@@ -1,8 +1,10 @@
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
+import { exportBatchMergedPdf } from './batch-pdf-export';
+import { buildPasteMergedBatchPdf } from './batch-pdf-paste';
 import { assemblePastePdfBundle, resolvePastePlan } from './paste-payload';
 import { DEFAULT_PREFERENCES } from './storage';
-import type { CaptureSlicePlan } from './types';
+import type { CaptureRecord, CaptureSlicePlan } from './types';
 
 // Minimal valid 1x1 opaque PNG pixel
 const SAMPLE_PNG_BASE64 =
@@ -149,5 +151,178 @@ describe('assemblePastePdfBundle', () => {
         { pdfPageWidthPt: 595, pdfMarginPt: 0 },
       ),
     ).rejects.toThrow('不支持嵌入 PDF 的图片格式');
+  });
+});
+
+describe('buildPasteMergedBatchPdf', () => {
+  function makeMockCapture(id: string, title: string, pixelHeight: number): CaptureRecord {
+    return {
+      id,
+      url: `https://example.com/${id}`,
+      title,
+      capturedAt: 1_700_000_000_000,
+      cssWidth: 1200,
+      cssHeight: pixelHeight,
+      scale: 1,
+      pixelWidth: 1200,
+      pixelHeight,
+      tiles: [
+        {
+          index: 0,
+          yOffset: 0,
+          width: 1200,
+          height: pixelHeight,
+          blob: new Blob([samplePngBytes()], { type: 'image/png' }),
+        },
+      ],
+      totalBytes: 68,
+    };
+  }
+
+  it('merges surviving batch captures sequentially into one PDF honoring each saved slice plan', async () => {
+    const captures = new Map<string, CaptureRecord>([
+      ['c1', makeMockCapture('c1', '商品 A', 3000)],
+      ['c2', makeMockCapture('c2', '商品 B（全跳过）', 1500)],
+      ['c3', makeMockCapture('c3', '商品 C', 4500)],
+    ]);
+    const plans = new Map<string, CaptureSlicePlan>([
+      [
+        'c1',
+        {
+          captureId: 'c1',
+          preset: 'original',
+          customMaxEdge: 1568,
+          cropTop: 0,
+          cropBottom: 3000,
+          cutPoints: [],
+          disabledIndexes: [],
+          imageFormat: 'webp',
+          pdfPageWidthPt: 700,
+          pdfMarginPt: 10,
+          updatedAt: 1,
+        },
+      ],
+      [
+        'c2',
+        {
+          captureId: 'c2',
+          preset: 'original',
+          customMaxEdge: 1568,
+          cropTop: 0,
+          cropBottom: 1500,
+          cutPoints: [],
+          disabledIndexes: [0],
+          imageFormat: 'webp',
+          updatedAt: 2,
+        },
+      ],
+    ]);
+
+    const renderOrder: string[] = [];
+    const png = samplePngBytes();
+
+    const merged = await buildPasteMergedBatchPdf(['c1', 'c2', 'c3'], DEFAULT_PREFERENCES, {
+      loadCapture: async (id) => captures.get(id),
+      loadPlan: async (id) => plans.get(id),
+      renderSlices: async (capture, plan) => {
+        renderOrder.push(capture.id);
+        return plan.enabledSlices.map((slice) => ({
+          bytes: png,
+          mimeType: 'image/png',
+          width: slice.outputWidth,
+          height: slice.outputHeight,
+        }));
+      },
+    });
+
+    expect(renderOrder).toEqual(['c1', 'c3']);
+    expect(merged.captureCount).toBe(2);
+    expect(merged.skippedEmptyCount).toBe(1);
+    // c1 (original -> 1 page) + c3 (4500px @ 1568 -> 3 pages) = 4 pages
+    expect(merged.pageCount).toBe(4);
+    expect(merged.file.mimeType).toBe('application/pdf');
+    expect(merged.file.name).toMatch(/\.pdf$/);
+
+    const loaded = await PDFDocument.load(merged.file.bytes);
+    expect(loaded.getPageCount()).toBe(4);
+    expect(Math.round(loaded.getPage(0).getSize().width)).toBe(700);
+    expect(Math.round(loaded.getPage(1).getSize().width)).toBe(DEFAULT_PREFERENCES.pdfPageWidthPt);
+  });
+
+  it('throws a clear error when every capture in the batch has all slices disabled', async () => {
+    const capture = makeMockCapture('c1', '空页面', 1200);
+    await expect(
+      buildPasteMergedBatchPdf(['c1'], DEFAULT_PREFERENCES, {
+        loadCapture: async () => capture,
+        loadPlan: async () => ({
+          captureId: 'c1',
+          preset: 'original',
+          customMaxEdge: 1568,
+          cropTop: 0,
+          cropBottom: 1200,
+          cutPoints: [],
+          disabledIndexes: [0],
+          imageFormat: 'webp',
+          updatedAt: 1,
+        }),
+        renderSlices: async () => [],
+      }),
+    ).rejects.toThrow('没有可合并的启用切片');
+  });
+
+  it('exports a merged batch PDF for Workbench download reusing shared sequential renderer', async () => {
+    const png = samplePngBytes();
+    const downloads: Array<{ filename: string; type: string; size: number }> = [];
+    const captures = new Map<string, CaptureRecord>([
+      ['c1', makeMockCapture('c1', '文档一', 1200)],
+      ['c2', makeMockCapture('c2', '文档二', 1200)],
+    ]);
+
+    const result = await exportBatchMergedPdf('batch-export', {
+      getBatchSummaries: async () => [
+        {
+          id: 'c1',
+          url: 'https://example.com/c1',
+          title: '文档一',
+          capturedAt: 1,
+          pixelWidth: 1200,
+          pixelHeight: 1200,
+          byteSize: 68,
+          batchId: 'batch-export',
+          batchIndex: 0,
+        },
+        {
+          id: 'c2',
+          url: 'https://example.com/c2',
+          title: '文档二',
+          capturedAt: 2,
+          pixelWidth: 1200,
+          pixelHeight: 1200,
+          byteSize: 68,
+          batchId: 'batch-export',
+          batchIndex: 1,
+        },
+      ],
+      loadPrefs: async () => DEFAULT_PREFERENCES,
+      loadCapture: async (id) => captures.get(id),
+      loadPlan: async () => undefined,
+      renderSlices: async (_capture, plan) =>
+        plan.enabledSlices.map((slice) => ({
+          bytes: png,
+          mimeType: 'image/png',
+          width: slice.outputWidth,
+          height: slice.outputHeight,
+        })),
+      download: (blob, filename) => {
+        downloads.push({ filename, type: blob.type, size: blob.size });
+      },
+    });
+
+    expect(result.captureCount).toBe(2);
+    expect(result.pageCount).toBe(2);
+    expect(result.byteSize).toBeGreaterThan(0);
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]?.type).toBe('application/pdf');
+    expect(downloads[0]?.filename).toBe(result.filename);
   });
 });

@@ -1,22 +1,66 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { isValidImageExportFormat, LOSSY_IMAGE_QUALITY } from './image-format';
+import { findLatestMultiCaptureBatch, sortCapturesCanonically } from './capture-ordering';
 import {
-  clampPdfMarginPt,
-  clampPdfPageWidthPt,
-  DEFAULT_PDF_MARGIN_PT,
-  DEFAULT_PDF_PAGE_WIDTH_PT,
-} from './pdf-export';
-import { MAX_CUSTOM_MAX_EDGE, MIN_CUSTOM_MAX_EDGE } from './slicing';
+  DEFAULT_PREFERENCES,
+  loadPinnedMergedBatchId,
+  loadPreferences,
+  savePinnedMergedBatchId,
+} from './preferences-storage';
+import {
+  buildBatchBottomTrimSlicePlan,
+  buildBatchParamSlicePlan,
+  clearAllSlicePlans,
+  loadAllSlicePlans,
+  removeSlicePlans,
+  saveSlicePlans,
+  type BatchCapturePlanTarget,
+} from './slice-plan-storage';
 import { sumCaptureTilesBytes } from './tile-layout';
-import type { CaptureRecord, CaptureSlicePlan, CaptureSummary, UserPreferences } from './types';
+import type {
+  BatchApplyResult,
+  BatchBottomTrimResult,
+  BatchSliceParamsPatch,
+  CaptureRecord,
+  CaptureSlicePlan,
+  CaptureSummary,
+  CaptureSummaryPage,
+  LatestBatchInfo,
+  UserPreferences,
+} from './types';
+
+export {
+  computeContextMenuHistoryLimit,
+  findLatestMultiCaptureBatch,
+  resolveActiveMergedBatch,
+  sortCapturesCanonically,
+  type ActiveMergedBatch,
+} from './capture-ordering';
+export {
+  DEFAULT_PREFERENCES,
+  loadPinnedMergedBatchId,
+  loadPreferences,
+  PINNED_MERGED_BATCH_STORAGE_KEY,
+  PREFERENCES_STORAGE_KEY,
+  savePinnedMergedBatchId,
+  savePreferences,
+} from './preferences-storage';
+export {
+  buildBatchBottomTrimSlicePlan,
+  buildBatchParamSlicePlan,
+  listEditedCaptureIds,
+  loadAllSlicePlans,
+  loadSlicePlan,
+  removeSlicePlans,
+  saveSlicePlan,
+  saveSlicePlans,
+  SLICE_PLANS_STORAGE_KEY,
+  type BatchCapturePlanTarget,
+} from './slice-plan-storage';
 
 const DB_NAME = 'domparcel-db';
 const DB_VERSION = 3;
 const STORE_CAPTURES = 'captures';
 
-export const PREFERENCES_STORAGE_KEY = 'domparcel:preferences:v1';
-export const SLICE_PLANS_STORAGE_KEY = 'domparcel:slice-plans:v1';
-export const MAX_SAVED_SLICE_PLANS = 20;
 export const CAPTURE_RETENTION_DAYS = 7;
 export const CAPTURE_RETENTION_MS = CAPTURE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -28,42 +72,8 @@ interface DomParcelDbSchema extends DBSchema {
   };
 }
 
-export const DEFAULT_PREFERENCES: UserPreferences = {
-  theme: 'system',
-  defaultPreset: 'conservative',
-  customMaxEdge: 1568,
-  imageFormat: 'webp',
-  jpegQuality: LOSSY_IMAGE_QUALITY,
-  pdfPageWidthPt: DEFAULT_PDF_PAGE_WIDTH_PT,
-  pdfMarginPt: DEFAULT_PDF_MARGIN_PT,
-};
-
 export function isCaptureExpired(capturedAt: number, now = Date.now()): boolean {
   return now - capturedAt > CAPTURE_RETENTION_MS;
-}
-
-function clampPreferences(prefs: UserPreferences): UserPreferences {
-  const customMaxEdge = Number.isFinite(prefs.customMaxEdge)
-    ? Math.min(MAX_CUSTOM_MAX_EDGE, Math.max(MIN_CUSTOM_MAX_EDGE, Math.round(prefs.customMaxEdge)))
-    : DEFAULT_PREFERENCES.customMaxEdge;
-  const pdfPageWidthPt = clampPdfPageWidthPt(
-    prefs.pdfPageWidthPt,
-    DEFAULT_PREFERENCES.pdfPageWidthPt,
-  );
-  const pdfMarginPt = clampPdfMarginPt(prefs.pdfMarginPt, DEFAULT_PREFERENCES.pdfMarginPt);
-
-  const imageFormat = isValidImageExportFormat(prefs.imageFormat)
-    ? prefs.imageFormat
-    : DEFAULT_PREFERENCES.imageFormat;
-
-  return {
-    ...prefs,
-    imageFormat,
-    jpegQuality: LOSSY_IMAGE_QUALITY,
-    customMaxEdge,
-    pdfPageWidthPt,
-    pdfMarginPt,
-  };
 }
 
 let dbPromise: Promise<IDBPDatabase<DomParcelDbSchema>> | null = null;
@@ -72,7 +82,6 @@ function getDb(): Promise<IDBPDatabase<DomParcelDbSchema>> {
   if (!dbPromise) {
     dbPromise = openDB<DomParcelDbSchema>(DB_NAME, DB_VERSION, {
       upgrade(db, oldVersion) {
-        // v3 起切换为分块 tiles 结构，不保留 v2 旧单图缓存，升级时直接重建避免残留无效大图
         if (oldVersion < 3 && db.objectStoreNames.contains(STORE_CAPTURES)) {
           db.deleteObjectStore(STORE_CAPTURES);
         }
@@ -89,12 +98,86 @@ function getDb(): Promise<IDBPDatabase<DomParcelDbSchema>> {
         dbPromise = null;
       },
     }).catch((error) => {
-      // 打开失败时不永久缓存被拒绝的 Promise，便于后续重试
       dbPromise = null;
       throw error;
     });
   }
   return dbPromise;
+}
+
+function hasValidCaptureTiles(record: CaptureRecord): boolean {
+  const { tiles } = record;
+  return (
+    Array.isArray(tiles) &&
+    tiles.length > 0 &&
+    tiles.every(
+      (tile) =>
+        tile?.blob instanceof Blob &&
+        tile.blob.size > 0 &&
+        typeof tile.yOffset === 'number' &&
+        Number.isFinite(tile.yOffset) &&
+        typeof tile.width === 'number' &&
+        Number.isFinite(tile.width) &&
+        tile.width > 0 &&
+        typeof tile.height === 'number' &&
+        Number.isFinite(tile.height) &&
+        tile.height > 0,
+    )
+  );
+}
+
+function resolveRecordBytes(record: CaptureRecord): number {
+  if (typeof record.totalBytes === 'number' && record.totalBytes > 0) {
+    return record.totalBytes;
+  }
+  return sumCaptureTilesBytes(record.tiles);
+}
+
+function toCaptureSummary(item: CaptureRecord): CaptureSummary {
+  return {
+    id: item.id,
+    url: item.url,
+    title: item.title,
+    capturedAt: item.capturedAt,
+    pixelWidth: item.pixelWidth,
+    pixelHeight: item.pixelHeight,
+    byteSize: resolveRecordBytes(item),
+    ...(item.batchId !== undefined ? { batchId: item.batchId } : {}),
+    ...(item.batchIndex !== undefined ? { batchIndex: item.batchIndex } : {}),
+    ...(item.batchCreatedAt !== undefined ? { batchCreatedAt: item.batchCreatedAt } : {}),
+  };
+}
+
+async function scanValidCaptures<T>(mapper: (item: CaptureRecord) => T | null): Promise<T[]> {
+  const db = await getDb();
+  const tx = db.transaction(STORE_CAPTURES, 'readonly');
+  const index = tx.store.index('capturedAt');
+  const results: T[] = [];
+  let hasExpired = false;
+
+  let cursor = await index.openCursor(null, 'prev');
+  while (cursor) {
+    const item = cursor.value;
+    if (isCaptureExpired(item.capturedAt)) {
+      hasExpired = true;
+      break;
+    }
+    if (hasValidCaptureTiles(item)) {
+      const mapped = mapper(item);
+      if (mapped !== null) {
+        results.push(mapped);
+      }
+    }
+    cursor = await cursor.continue();
+  }
+
+  await tx.done;
+
+  if (hasExpired) {
+    void pruneExpiredCaptures().catch(() => undefined);
+  }
+
+  return results;
 }
 
 export async function pruneExpiredCaptures(now = Date.now()): Promise<number> {
@@ -126,32 +209,25 @@ export async function saveCapture(record: CaptureRecord): Promise<void> {
   await pruneExpiredCaptures();
 }
 
-function hasValidCaptureTiles(record: CaptureRecord): boolean {
-  const { tiles } = record;
-  return (
-    Array.isArray(tiles) &&
-    tiles.length > 0 &&
-    tiles.every(
-      (tile) =>
-        tile?.blob instanceof Blob &&
-        tile.blob.size > 0 &&
-        typeof tile.yOffset === 'number' &&
-        Number.isFinite(tile.yOffset) &&
-        typeof tile.width === 'number' &&
-        Number.isFinite(tile.width) &&
-        tile.width > 0 &&
-        typeof tile.height === 'number' &&
-        Number.isFinite(tile.height) &&
-        tile.height > 0,
-    )
-  );
-}
-
-function resolveRecordBytes(record: CaptureRecord): number {
-  if (typeof record.totalBytes === 'number' && record.totalBytes > 0) {
-    return record.totalBytes;
+export async function deleteCapture(id: string): Promise<boolean> {
+  const db = await getDb();
+  const tx = db.transaction(STORE_CAPTURES, 'readwrite');
+  const existing = await tx.store.get(id);
+  if (existing) {
+    await tx.store.delete(id);
   }
-  return sumCaptureTilesBytes(record.tiles);
+  await tx.done;
+  await removeSlicePlans([id]).catch(() => undefined);
+  if (existing?.batchId) {
+    const pinnedId = await loadPinnedMergedBatchId().catch(() => null);
+    if (pinnedId === existing.batchId) {
+      const remaining = await getBatchCaptureSummaries(existing.batchId).catch(() => []);
+      if (remaining.length < 2) {
+        await savePinnedMergedBatchId(null).catch(() => undefined);
+      }
+    }
+  }
+  return Boolean(existing);
 }
 
 export async function getCapture(id: string): Promise<CaptureRecord | undefined> {
@@ -169,228 +245,151 @@ export async function getCapture(id: string): Promise<CaptureRecord | undefined>
   };
 }
 
+async function loadAllOrderedCaptureSummaries(): Promise<CaptureSummary[]> {
+  const summaries = await scanValidCaptures((item) => toCaptureSummary(item));
+  return sortCapturesCanonically(summaries);
+}
+
 export async function getLatestCapture(): Promise<CaptureRecord | undefined> {
-  const db = await getDb();
-  const tx = db.transaction(STORE_CAPTURES, 'readonly');
-  const index = tx.store.index('capturedAt');
-
-  let cursor = await index.openCursor(null, 'prev');
-  let latest: CaptureRecord | undefined;
-  let hasExpired = false;
-
-  while (cursor) {
-    const item = cursor.value;
-    if (isCaptureExpired(item.capturedAt)) {
-      hasExpired = true;
-      break;
-    }
-    if (hasValidCaptureTiles(item)) {
-      latest = {
-        ...item,
-        totalBytes: resolveRecordBytes(item),
-      };
-      break;
-    }
-    cursor = await cursor.continue();
-  }
-
-  await tx.done;
-
-  if (hasExpired) {
-    void pruneExpiredCaptures().catch(() => undefined);
-  }
-
-  return latest;
+  const ordered = await loadAllOrderedCaptureSummaries();
+  const first = ordered[0];
+  return first ? getCapture(first.id) : undefined;
 }
 
 export async function clearAllCaptures(): Promise<void> {
   const db = await getDb();
   await db.clear(STORE_CAPTURES);
-  await browser.storage.local.remove(SLICE_PLANS_STORAGE_KEY).catch(() => undefined);
+  await Promise.all([
+    clearAllSlicePlans().catch(() => undefined),
+    savePinnedMergedBatchId(null).catch(() => undefined),
+  ]);
 }
 
-/**
- * 按时间倒序游标扫描本地截图，避免在弹窗场景一次性把历史大图全部拉入内存。
- */
 export async function listCaptureSummaries(limit?: number): Promise<CaptureSummary[]> {
-  const db = await getDb();
-  const tx = db.transaction(STORE_CAPTURES, 'readonly');
-  const index = tx.store.index('capturedAt');
-  const summaries: CaptureSummary[] = [];
-  let hasExpired = false;
-
-  let cursor = await index.openCursor(null, 'prev');
-  while (cursor) {
-    const item = cursor.value;
-    if (isCaptureExpired(item.capturedAt)) {
-      hasExpired = true;
-      break;
-    }
-    if (hasValidCaptureTiles(item)) {
-      summaries.push({
-        id: item.id,
-        url: item.url,
-        title: item.title,
-        capturedAt: item.capturedAt,
-        pixelWidth: item.pixelWidth,
-        pixelHeight: item.pixelHeight,
-        byteSize: resolveRecordBytes(item),
-      });
-      if (limit !== undefined && summaries.length >= limit) {
-        break;
-      }
-    }
-    cursor = await cursor.continue();
-  }
-
-  await tx.done;
-
-  if (hasExpired) {
-    void pruneExpiredCaptures().catch(() => undefined);
-  }
-
-  return summaries;
+  const ordered = await loadAllOrderedCaptureSummaries();
+  return limit !== undefined ? ordered.slice(0, Math.max(0, Math.floor(limit))) : ordered;
 }
 
-export async function loadPreferences(): Promise<UserPreferences> {
-  const result = await browser.storage.local.get(PREFERENCES_STORAGE_KEY);
-  const saved = result[PREFERENCES_STORAGE_KEY] as Partial<UserPreferences> | undefined;
-  if (!saved || typeof saved !== 'object') {
-    return { ...DEFAULT_PREFERENCES };
-  }
-  return clampPreferences({ ...DEFAULT_PREFERENCES, ...saved });
-}
-
-let prefSaveChain: Promise<unknown> = Promise.resolve();
-
-export function savePreferences(partial: Partial<UserPreferences>): Promise<UserPreferences> {
-  const nextTask = prefSaveChain.then(async () => {
-    const current = await loadPreferences().catch(() => ({ ...DEFAULT_PREFERENCES }));
-    const next = clampPreferences({ ...current, ...partial });
-    await browser.storage.local.set({ [PREFERENCES_STORAGE_KEY]: next });
-    return next;
-  });
-  prefSaveChain = nextTask.catch(() => undefined);
-  return nextTask;
-}
-
-const VALID_PRESET_IDS = new Set(['conservative', 'chatgpt', 'gemini', 'original', 'custom']);
-
-function isFiniteNumberArray(value: unknown): value is number[] {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === 'number' && Number.isFinite(item))
-  );
-}
-
-function isOptionalFiniteNumber(value: unknown): value is number | undefined {
-  return value === undefined || (typeof value === 'number' && Number.isFinite(value));
-}
-
-function isValidSlicePlan(value: unknown): value is CaptureSlicePlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<CaptureSlicePlan>;
-  return (
-    typeof plan.captureId === 'string' &&
-    plan.captureId.length > 0 &&
-    typeof plan.preset === 'string' &&
-    VALID_PRESET_IDS.has(plan.preset) &&
-    typeof plan.customMaxEdge === 'number' &&
-    Number.isFinite(plan.customMaxEdge) &&
-    typeof plan.cropTop === 'number' &&
-    Number.isFinite(plan.cropTop) &&
-    typeof plan.cropBottom === 'number' &&
-    Number.isFinite(plan.cropBottom) &&
-    isFiniteNumberArray(plan.cutPoints) &&
-    isFiniteNumberArray(plan.disabledIndexes) &&
-    isValidImageExportFormat(plan.imageFormat) &&
-    isOptionalFiniteNumber(plan.pdfPageWidthPt) &&
-    isOptionalFiniteNumber(plan.pdfMarginPt) &&
-    typeof plan.updatedAt === 'number' &&
-    Number.isFinite(plan.updatedAt)
-  );
-}
-
-function sanitizeSlicePlan(plan: CaptureSlicePlan): CaptureSlicePlan {
-  const sanitized: CaptureSlicePlan = {
-    captureId: plan.captureId,
-    preset: plan.preset,
-    customMaxEdge: Math.min(
-      MAX_CUSTOM_MAX_EDGE,
-      Math.max(MIN_CUSTOM_MAX_EDGE, Math.round(plan.customMaxEdge)),
-    ),
-    cropTop: plan.cropTop,
-    cropBottom: plan.cropBottom,
-    cutPoints: plan.cutPoints,
-    disabledIndexes: plan.disabledIndexes,
-    imageFormat: plan.imageFormat,
-    updatedAt: plan.updatedAt,
+export async function listCaptureSummariesPage(
+  offset: number,
+  limit: number,
+): Promise<CaptureSummaryPage> {
+  const ordered = await loadAllOrderedCaptureSummaries();
+  const safeOffset = Math.max(0, Math.floor(offset));
+  const safeLimit = Math.max(1, Math.floor(limit));
+  const items = ordered.slice(safeOffset, safeOffset + safeLimit);
+  return {
+    items,
+    hasMore: safeOffset + items.length < ordered.length,
+    total: ordered.length,
   };
-  if (plan.pdfPageWidthPt !== undefined) {
-    sanitized.pdfPageWidthPt = clampPdfPageWidthPt(plan.pdfPageWidthPt);
-  }
-  if (plan.pdfMarginPt !== undefined) {
-    sanitized.pdfMarginPt = clampPdfMarginPt(plan.pdfMarginPt);
-  }
-  return sanitized;
 }
 
-let slicePlanSaveChain: Promise<unknown> = Promise.resolve();
+export async function getBatchCaptureSummaries(batchId: string): Promise<CaptureSummary[]> {
+  if (!batchId) return [];
+  const ordered = await loadAllOrderedCaptureSummaries();
+  return ordered.filter((item) => item.batchId === batchId);
+}
 
-function readValidSlicePlanMap(raw: unknown): Record<string, CaptureSlicePlan> {
-  const map: Record<string, CaptureSlicePlan> = {};
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
-      if (isValidSlicePlan(entry) && entry.captureId === id) {
-        map[id] = sanitizeSlicePlan(entry);
-      }
+export async function getBatchCaptures(batchId: string): Promise<CaptureRecord[]> {
+  if (!batchId) return [];
+  const matched = await scanValidCaptures((item) =>
+    item.batchId === batchId ? { ...item, totalBytes: resolveRecordBytes(item) } : null,
+  );
+  return sortCapturesCanonically(matched);
+}
+
+export async function getLatestValidBatch(minCount = 2): Promise<LatestBatchInfo | null> {
+  const ordered = await loadAllOrderedCaptureSummaries();
+  const detected = findLatestMultiCaptureBatch(ordered, minCount);
+  if (!detected) return null;
+  return {
+    batchId: detected.batchId,
+    createdAt: detected.createdAt,
+    items: detected.items,
+  };
+}
+
+async function loadBatchPlanTargets(batchId: string): Promise<BatchCapturePlanTarget[]> {
+  if (!batchId) return [];
+  const rawTargets = await scanValidCaptures((item) =>
+    item.batchId === batchId
+      ? {
+          id: item.id,
+          pixelWidth: item.pixelWidth,
+          pixelHeight: item.pixelHeight,
+          suggestedCropBottom: item.suggestedCropBottom,
+          capturedAt: item.capturedAt,
+          batchId: item.batchId,
+          batchIndex: item.batchIndex,
+          batchCreatedAt: item.batchCreatedAt,
+        }
+      : null,
+  );
+
+  return sortCapturesCanonically(rawTargets).map(
+    ({ id, pixelWidth, pixelHeight, suggestedCropBottom }) => ({
+      id,
+      pixelWidth,
+      pixelHeight,
+      suggestedCropBottom,
+    }),
+  );
+}
+
+export async function applySlicePlanToBatch(
+  batchId: string,
+  updater: (
+    capture: BatchCapturePlanTarget,
+    existingPlan: CaptureSlicePlan | undefined,
+    preferences: UserPreferences,
+  ) => CaptureSlicePlan | null,
+): Promise<BatchApplyResult> {
+  const [targets, existingMap, preferences] = await Promise.all([
+    loadBatchPlanTargets(batchId),
+    loadAllSlicePlans(),
+    loadPreferences().catch(() => ({ ...DEFAULT_PREFERENCES })),
+  ]);
+
+  if (targets.length === 0) {
+    return { updatedIds: [], totalCount: 0 };
+  }
+
+  const nextPlans: CaptureSlicePlan[] = [];
+  for (const target of targets) {
+    const nextPlan = updater(target, existingMap[target.id], preferences);
+    if (nextPlan) {
+      nextPlans.push(nextPlan);
     }
   }
-  return map;
+
+  if (nextPlans.length > 0) {
+    await saveSlicePlans(nextPlans);
+  }
+
+  return {
+    updatedIds: nextPlans.map((plan) => plan.captureId),
+    totalCount: targets.length,
+  };
 }
 
-export function removeSlicePlans(captureIds: readonly string[]): Promise<void> {
-  if (captureIds.length === 0) return Promise.resolve();
-  const idSet = new Set(captureIds);
-  const nextTask = slicePlanSaveChain.then(async () => {
-    const result = await browser.storage.local.get(SLICE_PLANS_STORAGE_KEY);
-    const map = readValidSlicePlanMap(result[SLICE_PLANS_STORAGE_KEY]);
-    let changed = false;
-    for (const id of idSet) {
-      if (id in map) {
-        delete map[id];
-        changed = true;
-      }
-    }
-    if (changed) {
-      await browser.storage.local.set({ [SLICE_PLANS_STORAGE_KEY]: map });
-    }
-  });
-  slicePlanSaveChain = nextTask.catch(() => undefined);
-  return nextTask;
+export async function applyParamsToBatch(
+  batchId: string,
+  params: BatchSliceParamsPatch,
+): Promise<BatchApplyResult> {
+  const now = Date.now();
+  return applySlicePlanToBatch(batchId, (capture, existingPlan, preferences) =>
+    buildBatchParamSlicePlan(capture, existingPlan, params, preferences, now),
+  );
 }
 
-export function saveSlicePlan(plan: CaptureSlicePlan): Promise<void> {
-  const nextTask = slicePlanSaveChain.then(async () => {
-    const result = await browser.storage.local.get(SLICE_PLANS_STORAGE_KEY);
-    const map = readValidSlicePlanMap(result[SLICE_PLANS_STORAGE_KEY]);
-
-    map[plan.captureId] = sanitizeSlicePlan(plan);
-
-    const sortedEntries = Object.entries(map)
-      .sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0))
-      .slice(0, MAX_SAVED_SLICE_PLANS);
-
-    await browser.storage.local.set({
-      [SLICE_PLANS_STORAGE_KEY]: Object.fromEntries(sortedEntries),
-    });
-  });
-
-  slicePlanSaveChain = nextTask.catch(() => undefined);
-  return nextTask;
-}
-
-export async function loadSlicePlan(captureId: string): Promise<CaptureSlicePlan | undefined> {
-  const result = await browser.storage.local.get(SLICE_PLANS_STORAGE_KEY);
-  const map = readValidSlicePlanMap(result[SLICE_PLANS_STORAGE_KEY]);
-  return map[captureId];
+export async function applyBottomTrimToBatch(batchId: string): Promise<BatchBottomTrimResult> {
+  const now = Date.now();
+  const result = await applySlicePlanToBatch(batchId, (capture, existingPlan, preferences) =>
+    buildBatchBottomTrimSlicePlan(capture, existingPlan, preferences, now),
+  );
+  return {
+    ...result,
+    skippedCount: Math.max(0, result.totalCount - result.updatedIds.length),
+  };
 }
