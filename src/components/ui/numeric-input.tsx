@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 
@@ -28,10 +28,17 @@ export function NumericInput({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(value));
 
+  const cancelOnBlur = useRef(false);
   const displayValue = editing ? draft : String(value);
 
   function commitDraft() {
     setEditing(false);
+    // Escape 触发的 blur 是同步的，不能等 React 更新草稿后再判断是否取消。
+    if (cancelOnBlur.current) {
+      cancelOnBlur.current = false;
+      setDraft(String(value));
+      return;
+    }
     const trimmed = draft.trim();
     if (trimmed === '') {
       setDraft(String(value));
@@ -72,8 +79,7 @@ export function NumericInput({
           event.currentTarget.blur();
         } else if (event.key === 'Escape') {
           event.preventDefault();
-          setEditing(false);
-          setDraft(String(value));
+          cancelOnBlur.current = true;
           event.currentTarget.blur();
         }
       }}
